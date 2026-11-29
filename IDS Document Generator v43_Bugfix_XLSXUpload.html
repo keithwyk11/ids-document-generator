@@ -1,0 +1,3156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IDS Document Generator</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter font for better readability -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- SheetJS for XLSX export/import -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        /* Apply Inter font to the entire body */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Custom scrollbar for aesthetic */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+        #gemini-output-preview pre {
+            white-space: pre-wrap;   /* Ensures wrapping at whitespace and preserves existing line breaks */
+            word-break: break-word;  /* Breaks long words that don't fit within the container */
+            overflow-wrap: break-word; /* Modern equivalent for breaking long words */
+        }
+
+        /* Resizer specific styles */
+        .resizer {
+            width: 8px; /* Visible area for dragging */
+            cursor: ew-resize;
+            background-color: #cbd5e0; /* light gray for resizer */
+            transition: background-color 0.15s ease-in-out;
+            flex-shrink: 0; /* Prevent resizer from shrinking */
+        }
+        .resizer:hover {
+            background-color: #a0aec0; /* darker gray on hover */
+        }
+        /* Active state for dragging */
+        .resizing .resizer {
+            background-color: #63b3ed; /* blue when active */
+        }
+
+        /* Message box for copy feedback */
+        .message-box {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: #333;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
+            opacity: 0;
+            transition: opacity 0.3s ease-in-out;
+            z-index: 1000;
+        }
+        .message-box.show {
+            opacity: 1;
+        }
+
+        /* Custom Modal for prompts */
+        .custom-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.3s ease-in-out, visibility 0.3s ease-in-out;
+        }
+        .custom-modal.show {
+            opacity: 1;
+            visibility: visible;
+        }
+        .custom-modal-content {
+            background-color: white;
+            padding: 2rem;
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+            text-align: center;
+            max-width: 400px;
+            width: 90%;
+        }
+
+        /* Styles for collapsible panels */
+        .collapsible-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px;
+            background-color: #e2e8f0; /* bg-gray-200 */
+            border-radius: 4px;
+            cursor: pointer;
+            margin-bottom: 4px;
+            font-weight: 600; /* font-semibold */
+            color: #2d3748; /* text-gray-800 */
+            transition: background-color 0.15s ease-in-out;
+        }
+        .collapsible-header:hover {
+            background-color: #cbd5e0; /* bg-gray-300 */
+        }
+        .collapsible-header .arrow-icon {
+            transition: transform 0.2s ease-in-out;
+        }
+        .collapsible-header.collapsed .arrow-icon {
+            transform: rotate(-90deg);
+        }
+        .collapsible-content {
+            overflow: hidden;
+            transition: max-height 0.3s ease-in-out, opacity 0.3s ease-in-out;
+            max-height: 1000px; /* Large enough to accommodate content */
+            opacity: 1;
+        }
+        .collapsible-content.collapsed {
+            max-height: 0;
+            opacity: 0;
+        }
+
+        /* Styles for dynamic custom field inputs */
+        .custom-field-input-group {
+            display: flex;
+            align-items: center;
+            gap: 8px; /* gap-2 */
+        }
+        .custom-field-input-group input[type="text"],
+        .custom-field-input-group textarea {
+            flex: 1;
+        }
+        .custom-field-input-group .remove-btn {
+            flex-shrink: 0;
+        }
+
+        /* Table specific styles */
+        .ids-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 1rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .ids-table th, .ids-table td {
+            border: 1px solid #e2e8f0; /* gray-200 */
+            padding: 0.75rem;
+            text-align: left;
+            font-size: 0.875rem; /* text-sm */
+            position: relative; /* Needed for tooltip */
+        }
+        .ids-table th {
+            background-color: #edf2f7; /* gray-100 */
+            font-weight: 600; /* font-semibold */
+            color: #2d3748; /* gray-800 */
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+        .ids-table tbody tr:nth-child(even) {
+            background-color: #f7fafc; /* gray-50 */
+        }
+        .ids-table tbody tr:hover {
+            background-color: #ebf8ff; /* blue-50 */
+            /* cursor: pointer; REMOVED to allow direct editing without hand icon everywhere */
+        }
+        .ids-table .group-header {
+            background-color: #dbeafe; /* blue-100 */
+            font-weight: 700; /* font-bold */
+            color: #1e40af; /* blue-800 */
+            text-align: center;
+            cursor: pointer;
+        }
+        /* Style for table input fields */
+        .ids-table input[type="text"],
+        .ids-table input[type="number"],
+        .ids-table .content-editable-div {
+            border: none;
+            background-color: transparent;
+            padding: 0;
+            margin: 0;
+            width: 100%;
+            height: 100%;
+            min-height: 20px; /* Ensure visibility for empty cells */
+            box-sizing: border-box;
+            outline: none; /* Remove blue outline on focus */
+        }
+        .ids-table .content-editable-div {
+            white-space: normal; /* Allow text wrapping in description */
+            overflow: auto; /* Allow scrolling within description cell if needed */
+            max-height: 80px; /* Limit height of description cell in table view */
+        }
+        .ids-table input:focus,
+        .ids-table .content-editable-div:focus {
+            outline: 1px solid #63b3ed; /* Subtle blue outline on focus */
+        }
+        .ids-table th.sortable {
+            cursor: pointer;
+        }
+        .ids-table th.sortable:hover {
+            background-color: #e2e8f0; /* gray-200 */
+        }
+        .ids-table th .sort-icon {
+            margin-left: 5px;
+            display: inline-block;
+            width: 0;
+            height: 0;
+            vertical-align: middle;
+        }
+        .ids-table th .sort-icon.asc {
+            border-left: 4px solid transparent;
+            border-right: 4px solid transparent;
+            border-bottom: 4px solid #2d3748;
+        }
+        .ids-table th .sort-icon.desc {
+            border-left: 4px solid transparent;
+            border-right: 4px solid transparent;
+            border-top: 4px solid #2d3748;
+        }
+        .ids-table td .highlight {
+            background-color: #fff9c4; /* Light yellow for highlighting */
+            font-weight: bold;
+        }
+
+        /* Animation for highlighting new/modified fields */
+        @keyframes field-highlight {
+            0% { background-color: #d1fae5; } /* green-100 */
+            50% { background-color: #a7f3d0; } /* green-200 */
+            100% { background-color: transparent; }
+        }
+
+        .highlighted-field {
+            animation: field-highlight 2s ease-out;
+        }
+
+        /* Loading indicator styles */
+        .loading-spinner {
+            border: 4px solid #f3f3f3; /* Light grey */
+            border-top: 4px solid #3498db; /* Blue */
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* API Key input specific styles */
+        .api-key-input-container {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            background-color: #ffffff;
+            padding: 0.5rem 1rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            z-index: 100;
+        }
+        .api-key-input-container input {
+            padding: 0.4rem 0.6rem;
+            border: 1px solid #d1d5db;
+            border-radius: 0.375rem;
+            font-size: 0.875rem;
+            color: #4b5563;
+            background-color: #f9fafb;
+            width: 200px;
+        }
+        .api-key-input-container input:disabled {
+            background-color: #e5e7eb;
+            cursor: not-allowed;
+        }
+        .api-key-input-container button {
+            padding: 0.4rem 0.8rem;
+            background-color: #6b7280;
+            color: white;
+            border-radius: 0.375rem;
+            font-size: 0.875rem;
+            font-weight: 500;
+            transition: background-color 0.15s ease-in-out;
+        }
+        .api-key-input-container button:hover:enabled {
+            background-color: #4b5563;
+        }
+        .api-key-input-container button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col text-gray-800">
+    <!-- Google API Key Input -->
+    <div class="api-key-input-container">
+        <label for="google-api-key-input" class="text-sm font-medium text-gray-700">Google API Key:</label>
+        <input type="password" id="google-api-key-input" placeholder="Enter API Key" disabled>
+        <button id="unlock-api-key-btn">Unlock</button>
+    </div>
+
+    <div id="main-container" class="flex flex-1">
+        <!-- Sidebar for Requirements Hierarchy -->
+        <div id="sidebar" class="w-64 bg-white p-4 shadow-lg overflow-y-auto flex flex-col rounded-r-lg" style="min-width: 200px; max-width: 500px;">
+            <h2 class="text-xl font-bold mb-4 text-blue-700">Requirements List</h2>
+            <div id="requirements-list" class="flex-1 space-y-2 mb-4">
+                <!-- Requirements will be dynamically added here by JavaScript -->
+                <p class="text-sm text-gray-500 text-center py-4">No requirements yet. Click 'Add Requirement' to start.</p>
+            </div>
+            <button id="add-requirement-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-75 mb-2">
+                Add New Requirement
+            </button>
+            <button id="copy-all-requirements-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-opacity-75 mb-2">
+                Copy All Requirements
+            </button>
+            <!-- New Toggle All Requirements Button -->
+            <button id="toggle-all-requirements-btn" class="bg-gray-500 hover:bg-gray-600 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-opacity-75 mb-4">
+                Toggle All Requirements
+            </button>
+
+            <!-- Toggle View Button -->
+            <button id="view-toggle-btn" class="bg-indigo-500 hover:bg-indigo-600 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:ring-opacity-75 mb-4">
+                Switch to Table View
+            </button>
+
+            <!-- Clear All Requirements Button -->
+            <button id="clear-all-requirements-btn" class="bg-red-600 hover:bg-red-700 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-opacity-75 mb-2">
+                Clear All Requirements
+            </button>
+
+            <!-- Undo Last Change Button -->
+            <button id="undo-last-change-btn" class="bg-yellow-500 hover:bg-yellow-600 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:ring-opacity-75 mb-4">
+                Undo Last Change
+            </button>
+
+            <!-- Upload IDS Section -->
+            <div class="border-t border-gray-200 pt-4 mt-4">
+                <h3 class="text-md font-semibold text-gray-700 mb-2">Upload Existing IDS</h3>
+                <input type="file" id="upload-ids-input" accept=".ids,.html" class="hidden">
+                <button id="upload-ids-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-opacity-75 w-full mb-2">
+                    Select & Upload IDS File
+                </button>
+                <!-- New Upload XLSX Button -->
+                <input type="file" id="upload-xlsx-input" accept=".xlsx" class="hidden">
+                <button id="upload-xlsx-btn" class="bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-opacity-75 w-full mb-2">
+                    Select & Upload XLSX File
+                </button>
+            </div>
+
+
+            <!-- Paste Requirement Section -->
+            <div class="border-t border-gray-200 pt-4 mt-4">
+                <h3 class="text-md font-semibold text-gray-700 mb-2">Paste Requirements JSON</h3>
+                <textarea id="paste-json-input" rows="5" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 text-sm focus:ring-blue-500 focus:border-blue-500 resize-y" placeholder="Paste JSON of a requirement or an array of requirements here..."></textarea>
+                <button id="paste-requirement-btn" class="mt-2 bg-purple-500 hover:bg-purple-600 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-purple-400 focus:ring-opacity-75">
+                    Parse & Add Pasted
+                </button>
+            </div>
+        </div>
+
+        <!-- Resizer Bar -->
+        <div id="sidebar-resizer" class="resizer"></div>
+
+        <!-- Main Content Area -->
+        <div class="flex-1 p-6 space-y-6">
+            <!-- Gemini Prompt Panel -->
+            <div class="bg-white p-6 rounded-lg shadow-md border border-gray-200">
+                <h2 class="text-xl font-bold text-gray-700 mb-4">Requirements Generator</h2>
+                <div class="mb-4">
+                    <label for="gemini-prompt-input" class="block text-sm font-medium text-gray-700 mb-1">Enter your requirement description:</label>
+                    <textarea id="gemini-prompt-input" rows="1" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 text-sm focus:ring-blue-500 focus:border-blue-500" placeholder="e.g., All doors must have fire rating. (Requirements will then be generated in a machine readable structure)"></textarea>
+                </div>
+                <button id="generate-gemini-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-75">
+                    Generate
+                </button>
+                <div id="gemini-loading-indicator" class="hidden flex items-center mt-4 text-blue-600">
+                    <div class="loading-spinner mr-2"></div>
+                    Generating...
+                </div>
+                <div id="gemini-output-preview" class="mt-4 p-3 bg-gray-50 border border-gray-200 rounded-md text-sm text-gray-700 overflow-auto max-h-60 whitespace-pre-wrap break-words w-full hidden">
+                    <!-- Gemini output will be displayed here -->
+                </div>
+                <div id="gemini-error-message" class="hidden mt-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded-md text-sm">
+                    <!-- Error messages will be displayed here -->
+                </div>
+            </div>
+
+            <!-- IDS Document Title and Subtitle Section -->
+            <div class="bg-white p-6 rounded-lg shadow-md border border-gray-200">
+                <h1 class="text-2xl font-bold text-green-700 mb-4">IDS Document Details</h1>
+                <div class="mb-4">
+                    <label for="ids-title" class="block text-sm font-medium text-gray-700 mb-1">Document Title</label>
+                    <input type="text" id="ids-title" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm transition duration-150 ease-in-out" placeholder="e.g., BIM Model Delivery Specification for Project X">
+                </div>
+                <div class="mb-4">
+                    <label for="ids-subtitle" class="block text-sm font-medium text-gray-700 mb-1">Document Subtitle</label>
+                    <input type="text" id="ids-subtitle" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm transition duration-150 ease-in-out" placeholder="e.g., For Architectural Model Requirements">
+                </div>
+                <div class="mb-4 flex space-x-4">
+                    <div class="flex-1">
+                        <label for="ids-version" class="block text-sm font-medium text-gray-700 mb-1">IDS Version</label>
+                        <input type="text" id="ids-version" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., 1.0">
+                    </div>
+                    <div class="flex-1">
+                        <label for="ids-author" class="block text-sm font-medium text-gray-700 mb-1">Author</label>
+                        <input type="text" id="ids-author" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., Your Name/Organization">
+                    </div>
+                    <div class="flex-1">
+                        <label for="ids-date" class="block text-sm font-medium text-gray-700 mb-1">Date</label>
+                        <input type="date" id="ids-date" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Requirement Editor Section (Individual View) -->
+            <div id="requirement-editor" class="bg-white p-6 rounded-lg shadow-md border border-gray-200 hidden">
+                <h2 class="text-xl font-bold text-blue-700 mb-4">Edit Requirement Details</h2>
+                <!-- Hidden input to store the ID of the currently selected requirement -->
+                <input type="hidden" id="current-requirement-id">
+
+                <!-- Specification Metadata -->
+                <div class="bg-gray-50 p-4 rounded-md mt-6 border border-gray-200">
+                    <h3 class="text-lg font-bold text-gray-700 mb-4">Specification Metadata</h3>
+                    <div class="mb-4">
+                        <label for="spec-name" class="block text-sm font-medium text-gray-700 mb-1">Specification Name</label>
+                        <input type="text" id="spec-name" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., FD-MeteringMonitoringAndControlDevice-Thermostat: Type1">
+                    </div>
+                    <div class="mb-4">
+                        <label for="spec-description" class="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                        <textarea id="spec-description" rows="4" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm resize-y" placeholder="A brief description of this specification."></textarea>
+                    </div>
+                    <div class="mb-4">
+                        <label for="spec-documentation" class="block text-sm font-medium text-gray-700 mb-1">Documentation URI</label>
+                        <input type="text" id="spec-documentation" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., https://example.com/docs/spec1">
+                    </div>
+                    <div class="mb-4 flex space-x-4">
+                        <div class="flex-1">
+                            <label for="spec-audit-id" class="block text-sm font-medium text-gray-700 mb-1">Audit ID</label>
+                            <input type="text" id="spec-audit-id" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., 12345">
+                        </div>
+                        <div class="flex-1">
+                            <label for="spec-version" class="block text-sm font-medium text-gray-700 mb-1">Version</label>
+                            <input type="text" id="spec-version" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., 1.0">
+                        </div>
+                        <div class="flex-1">
+                            <label for="spec-ifc-version" class="block text-sm font-medium text-gray-700 mb-1">IFC Version</label>
+                            <input type="text" id="spec-ifc-version" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., IFC4">
+                        </div>
+                    </div>
+                    <div class="mb-4">
+                        <label for="spec-identifier" class="block text-sm font-medium text-gray-700 mb-1">Identifier</label>
+                        <input type="text" id="spec-identifier" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., S1">
+                    </div>
+                </div>
+
+                <!-- Applicability Details -->
+                <div class="bg-white p-4 rounded-md mt-6 border border-gray-200">
+                    <h3 class="text-lg font-bold text-gray-700 mb-4">Applicability Details</h3>
+                    <div class="mb-4">
+                        <label for="entity" class="block text-sm font-medium text-gray-700 mb-1">Entity (comma-separated, e.g., IfcWall, IfcDoor)</label>
+                        <input type="text" id="entity" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm transition duration-150 ease-in-out" placeholder="e.g., IfcWall, IfcDoor">
+                    </div>
+                    <div class="mb-4 flex space-x-4">
+                        <div class="flex-1">
+                            <label for="entity-predefined-type" class="block text-sm font-medium text-gray-700 mb-1">Entity Predefined Type</label>
+                            <input type="text" id="entity-predefined-type" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., STANDARD">
+                        </div>
+                        <div class="flex-1">
+                            <label for="applicability-min-occurs" class="block text-sm font-medium text-gray-700 mb-1">Min Occurs</label>
+                            <input type="number" id="applicability-min-occurs" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" value="1" min="0">
+                        </div>
+                        <div class="flex-1">
+                            <label for="applicability-max-occurs" class="block text-sm font-medium text-gray-700 mb-1">Max Occurs</label>
+                            <input type="text" id="applicability-max-occurs" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., unbounded or 1">
+                        </div>
+                    </div>
+
+                    <h4 class="text-md font-semibold text-gray-600 mb-2 mt-4">Applicability Classifications:</h4>
+                    <div id="applicability-classifications-container" class="space-y-2 mb-4">
+                        <!-- Dynamic classification inputs will go here -->
+                    </div>
+                    <button type="button" id="add-applicability-classification-btn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-semibold py-1 px-3 rounded-md text-sm transition duration-150">
+                        + Add Classification
+                    </button>
+                </div>
+
+
+                <!-- Property Details and Constraints -->
+                <div class="bg-white p-4 rounded-md mt-6 border border-gray-200">
+                    <h3 class="text-lg font-bold text-gray-700 mb-4">Property Details & Constraints</h3>
+                    <div class="mb-4 flex space-x-4">
+                        <div class="flex-1">
+                            <label for="property-set" class="block text-sm font-medium text-gray-700 mb-1">PropertySet</label>
+                            <input type="text" id="property-set" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., Pset_WallCommon">
+                        </div>
+                        <div class="flex-1">
+                            <label for="property-name" class="block text-sm font-medium text-gray-700 mb-1">Property Name</label>
+                            <input type="text" id="property-name" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., IsExternal, FireRating">
+                        </div>
+                    </div>
+                    <div class="mb-4 flex space-x-4">
+                        <div class="flex-1">
+                            <label for="property-min-occurs" class="block text-sm font-medium text-gray-700 mb-1">Min Occurs</label>
+                            <input type="number" id="property-min-occurs" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" value="1" min="0">
+                        </div>
+                        <div class="flex-1">
+                            <label for="property-max-occurs" class="block text-sm font-medium text-gray-700 mb-1">Max Occurs</label>
+                            <input type="text" id="property-max-occurs" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., unbounded or 1">
+                        </div>
+                    </div>
+                    <div class="mb-4 flex space-x-4">
+                        <div class="flex-1">
+                            <label for="data-type" class="block text-sm font-medium text-gray-700 mb-1">Data Type</label>
+                            <input type="text" id="data-type" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., IfcText, IfcBoolean, IfcInteger">
+                        </div>
+                        <div class="flex-1">
+                            <label for="measure" class="block text-sm font-medium text-gray-700 mb-1">Measure</label>
+                            <input type="text" id="measure" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., IfcLengthMeasure">
+                        </div>
+                        <div class="flex-1">
+                            <label for="unit" class="block text-sm font-medium text-gray-700 mb-1">Unit</label>
+                            <input type="text" id="unit" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., METRE">
+                        </div>
+                    </div>
+                    <div class="mb-4">
+                        <label for="property-uri" class="block text-sm font-medium text-gray-700 mb-1">Property URI</label>
+                        <input type="text" id="property-uri" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., https://identifier.buildingsmart.org/uri/buildingsmart/ifc/4.3/prop/FireRating">
+                    </div>
+                    <div class="mb-4">
+                        <label for="property-cardinality" class="block text-sm font-medium text-gray-700 mb-1">Cardinality</label>
+                        <input type="text" id="property-cardinality" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm" placeholder="e.g., required, optional">
+                    </div>
+
+
+                    <h4 class="text-md font-semibold text-gray-600 mt-4 mb-2">Property Classifications:</h4>
+                    <div id="property-classifications-container" class="space-y-2 mb-4">
+                        <!-- Dynamic classification inputs will go here -->
+                    </div>
+                    <button type="button" id="add-property-classification-btn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-semibold py-1 px-3 rounded-md text-sm transition duration-150">
+                        + Add Classification
+                    </button>
+
+                    <h3 class="text-lg font-bold text-gray-700 mt-6 mb-4">Value Constraints</h3>
+                    <div class="mb-4 flex items-center space-x-4">
+                        <div class="flex-1">
+                            <label for="value-type-select" class="block text-sm font-medium text-gray-700 mb-1">Value Type</label>
+                            <select id="value-type-select" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm transition duration-150 ease-in-out">
+                                <option value="none">No Specific Value</option>
+                                <option value="string">String Value</option>
+                                <option value="regex">Regular Expression</option>
+                                <option value="enumeration">Enumeration Values</option>
+                                <option value="bounded">Bounded Value (Numeric/Date)</option>
+                                <option value="boolean">Boolean Value</option>
+                            </select>
+                        </div>
+                        <div class="mb-6 flex items-center pt-6">
+                            <input type="checkbox" id="required-value-checkbox" class="h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+                            <label for="required-value-checkbox" class="ml-2 block text-sm text-gray-900 cursor-pointer">Value is Required</label>
+                        </div>
+                    </div>
+
+                    <!-- Dynamic Value Inputs based on Value Type -->
+                    <div id="dynamic-value-inputs">
+                        <!-- Content will be rendered by JavaScript -->
+                        <label for="allowable-value-input-common" class="block text-sm font-medium text-gray-700 mb-1">Allowable Value(s)</label>
+                        <textarea id="allowable-value-input-common" rows="4" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 text-sm focus:ring-blue-500 focus:border-blue-500 resize-y" placeholder=""></textarea>
+                    </div>
+                </div>
+
+                <button id="remove-requirement-btn" class="bg-red-600 hover:bg-red-700 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-opacity-75 mt-6">
+                    Remove Selected Requirement
+                </button>
+            </div>
+
+            <!-- Table View Section -->
+            <div id="table-view-container" class="bg-white p-6 rounded-lg shadow-md border border-gray-200 hidden overflow-x-auto">
+                <h2 class="text-xl font-bold text-blue-700 mb-4">All Requirements - Table View</h2>
+                <div class="flex justify-between items-center mb-4">
+                    <button id="add-requirement-table-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-75">
+                        Add New Requirement (Table)
+                    </button>
+                    <div class="relative">
+                        <input type="text" id="table-search-input" placeholder="Search table..." class="pl-10 pr-4 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                            <svg class="h-5 w-5 text-gray-400" fill="currentColor" viewBox="0 0 20 20">
+                                <path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd"></path>
+                            </svg>
+                        </div>
+                    </div>
+                </div>
+                <table class="ids-table">
+                    <thead>
+                        <tr>
+                            <th class="sortable" data-sort-column="runningId">ID <span class="sort-icon"></span></th>
+                            <th class="sortable" data-sort-column="spec.name">Spec Name <span class="sort-icon"></span></th>
+                            <th class="sortable" data-sort-column="entity">Entity <span class="sort-icon"></span></th>
+                            <th class="sortable" data-sort-column="entityPredefinedType">Predefined Type <span class="sort-icon"></span></th>
+                            <th class="sortable" data-sort-column="applicabilityClassifications">Applicability Classifications <span class="sort-icon"></span></th> <!-- New Column -->
+                            <th class="sortable" data-sort-column="propertySet">Property Set <span class="sort-icon"></span></th>
+                            <th class="sortable" data-sort-column="propertyName">Property Name <span class="sort-icon"></span></th>
+                            <th class="sortable" data-sort-column="propertyClassifications">Property Classifications <span class="sort-icon"></span></th> <!-- New Column -->
+                            <th class="sortable" data-sort-column="dataType">Data Type <span class="sort-icon"></span></th>
+                            <th class="sortable" data-sort-column="measure">Measure <span class="sort-icon"></span></th>
+                            <th class="sortable" data-sort-column="unit">Unit <span class="sort-icon"></span></th>
+                            <th>Value Constraint</th> <!-- Changed from Value Type -->
+                            <th class="sortable" data-sort-column="specDescription">Description <span class="sort-icon"></span></th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ids-table-body">
+                        <!-- Table rows will be dynamically populated here -->
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex flex-wrap gap-4 justify-center">
+                <button id="save-html-btn" class="bg-green-600 hover:bg-green-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-opacity-75">
+                    Save IDS Document as Editable HTML
+                </button>
+                <button id="export-ids-btn" class="bg-purple-600 hover:bg-purple-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-opacity-75">
+                    Export as IDS (.ids)
+                </button>
+                <!-- New Export XLSX Button -->
+                <button id="export-xlsx-btn" class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-200 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-opacity-75">
+                    Export Table as XLSX
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden field to store IDS data when saving. This data is reloaded when the HTML file is opened. -->
+    <input type="hidden" id="ids-data-storage" value=''>
+
+    <!-- Message Box for Copy Feedback -->
+    <div id="message-box" class="message-box"></div>
+
+    <!-- Custom Modal for Confirmation -->
+    <div id="custom-confirm-modal" class="custom-modal">
+        <div class="custom-modal-content">
+            <p id="modal-message" class="text-lg font-semibold mb-6"></p>
+            <div class="flex justify-center space-x-4">
+                <button id="modal-confirm-btn" class="bg-red-600 hover:bg-red-700 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200 ease-in-out">Confirm</button>
+                <button id="modal-cancel-btn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-semibold py-2 px-4 rounded-md shadow-sm transition duration-200 ease-in-out">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- Footer -->
+    <footer class="w-full text-center p-4 text-sm mt-8 text-gray-600">
+        <p>&copy; 2025 The BIM Catalyst. All rights reserved | Designed by Keith Wong</p>
+    </footer>
+
+    <script>
+        // Global variables to manage the IDS document's data
+        let idsData = {
+            title: '',
+            subtitle: '',
+            version: '1.0', // Default IDS version
+            author: '',
+            date: '',
+            requirements: [],
+            currentView: 'table', // Changed to 'table' for default view
+            sortColumn: null,     // Column currently sorted
+            sortDirection: 'asc'  // 'asc' or 'desc'
+        };
+
+        // Counter for unique requirement IDs
+        let nextRequirementId = 1;
+
+        // Stores the ID of the currently selected requirement in the editor
+        let currentSelectedRequirementId = null;
+
+        // Object to store collapse states for entities and property sets
+        let collapseStates = {};
+
+        // History for undo functionality
+        let history = [];
+        const MAX_HISTORY_STEPS = 10;
+
+        // Get references to DOM elements
+        const idsTitleInput = document.getElementById('ids-title');
+        const idsSubtitleInput = document.getElementById('ids-subtitle');
+        const idsVersionInput = document.getElementById('ids-version'); // New
+        const idsAuthorInput = document.getElementById('ids-author');   // New
+        const idsDateInput = document.getElementById('ids-date');       // New
+        const requirementsListDiv = document.getElementById('requirements-list');
+        const addRequirementBtn = document.getElementById('add-requirement-btn');
+        const requirementEditor = document.getElementById('requirement-editor');
+        const currentRequirementIdInput = document.getElementById('current-requirement-id');
+        const removeRequirementBtn = document.getElementById('remove-requirement-btn');
+        const saveHtmlBtn = document.getElementById('save-html-btn');
+        const exportIdsBtn = document.getElementById('export-ids-btn');
+        const idsDataStorageInput = document.getElementById('ids-data-storage');
+        const messageBox = document.getElementById('message-box');
+        const copyAllRequirementsBtn = document.getElementById('copy-all-requirements-btn');
+        const toggleAllRequirementsBtn = document.getElementById('toggle-all-requirements-btn');
+        const viewToggleBtn = document.getElementById('view-toggle-btn');
+        const tableViewContainer = document.getElementById('table-view-container');
+        const addRequirementTableBtn = document.getElementById('add-requirement-table-btn');
+        const idsTableBody = document.getElementById('ids-table-body');
+        const uploadIdsInput = document.getElementById('upload-ids-input');
+        const uploadIdsBtn = document.getElementById('upload-ids-btn');
+        const uploadXlsxInput = document.getElementById('upload-xlsx-input');
+        const uploadXlsxBtn = document.getElementById('upload-xlsx-btn');
+        const exportXlsxBtn = document.getElementById('export-xlsx-btn');
+        const pasteJsonInput = document.getElementById('paste-json-input');
+        const pasteRequirementBtn = document.getElementById('paste-requirement-btn');
+        const clearAllRequirementsBtn = document.getElementById('clear-all-requirements-btn'); // New
+        const undoLastChangeBtn = document.getElementById('undo-last-change-btn');         // New
+        const tableSearchInput = document.getElementById('table-search-input'); // New Search Input
+
+        // Custom Modal Elements
+        const customConfirmModal = document.getElementById('custom-confirm-modal');
+        const modalMessage = document.getElementById('modal-message');
+        const modalConfirmBtn = document.getElementById('modal-confirm-btn');
+        const modalCancelBtn = document.getElementById('modal-cancel-btn');
+
+
+        // Resizer elements
+        const sidebar = document.getElementById('sidebar');
+        const resizer = document.getElementById('sidebar-resizer');
+
+        // Editor input fields (Specification Metadata)
+        const specNameInput = document.getElementById('spec-name'); // New
+        const specDescriptionInput = document.getElementById('spec-description');
+        const specDocumentationInput = document.getElementById('spec-documentation');
+        const specAuditIdInput = document.getElementById('spec-audit-id');
+        const specVersionInput = document.getElementById('spec-version');
+        const specIfcVersionInput = document.getElementById('spec-ifc-version');
+        const specIdentifierInput = document.getElementById('spec-identifier'); // New
+
+        // Editor input fields (Applicability)
+        const entityInput = document.getElementById('entity');
+        const entityPredefinedTypeInput = document.getElementById('entity-predefined-type');
+        const applicabilityMinOccursInput = document.getElementById('applicability-min-occurs');
+        const applicabilityMaxOccursInput = document.getElementById('applicability-max-occurs');
+        const applicabilityClassificationsContainer = document.getElementById('applicability-classifications-container');
+
+        // Editor input fields (Property)
+        const propertySetInput = document.getElementById('property-set');
+        const propertyNameInput = document.getElementById('property-name');
+        const propertyMinOccursInput = document.getElementById('property-min-occurs');
+        const propertyMaxOccursInput = document.getElementById('property-max-occurs');
+        const dataTypeInput = document.getElementById('data-type');
+        const measureInput = document.getElementById('measure');
+        const unitInput = document.getElementById('unit');
+        const propertyUriInput = document.getElementById('property-uri');         // New
+        const propertyCardinalityInput = document.getElementById('property-cardinality'); // New
+        const propertyClassificationsContainer = document.getElementById('property-classifications-container');
+
+        // Editor input fields (Value Constraints)
+        const valueTypeSelect = document.getElementById('value-type-select');
+        const dynamicValueInputsDiv = document.getElementById('dynamic-value-inputs');
+        const requiredValueCheckbox = document.getElementById('required-value-checkbox');
+        const allowableValueInputCommon = document.getElementById('allowable-value-input-common'); // Common textarea for various value types
+
+        // Add custom field buttons (Note: these buttons are now unused as custom fields are removed from the editor)
+        const addApplicabilityClassificationBtn = document.getElementById('add-applicability-classification-btn');
+        const addPropertyClassificationBtn = document.getElementById('add-property-classification-btn');
+
+        // Gemini elements
+        const geminiPromptInput = document.getElementById('gemini-prompt-input');
+        const generateGeminiBtn = document.getElementById('generate-gemini-btn');
+        const geminiLoadingIndicator = document.getElementById('gemini-loading-indicator');
+        const geminiOutputPreview = document.getElementById('gemini-output-preview');
+        const geminiErrorMessage = document.getElementById('gemini-error-message');
+
+        // API Key elements
+        const googleApiKeyInput = document.getElementById('google-api-key-input');
+        const unlockApiKeyBtn = document.getElementById('unlock-api-key-btn');
+        const API_KEY_UNLOCK_PASSWORD = "[REDACTED-SECRET]"; // Provided password
+
+
+        // Define the desired JSON schema for the IDS output globally
+        const IDS_REQUIREMENT_SCHEMA = {
+            type: "ARRAY",
+            items: {
+                type: "OBJECT",
+                properties: {
+                    spec: {
+                        type: "OBJECT",
+                        properties: {
+                            name: { "type": "STRING", "description": "A descriptive name for the specification." },
+                            description: { "type": "STRING", "description": "A detailed description of the requirement." },
+                            documentation: { "type": "STRING", "description": "URI to external documentation." },
+                            auditId: { "type": "STRING", "description": "An identifier for auditing purposes." },
+                            version: { "type": "STRING", "description": "Version of this specification." },
+                            ifcVersion: { "type": "STRING", "description": "IFC version this specification applies to (e.g., IFC4)." },
+                            identifier: { "type": "STRING", "description": "A unique identifier for the specification (e.g., S1)." }
+                        }
+                    },
+                    applicability: {
+                        type: "OBJECT",
+                        properties: {
+                            entity: { "type": "STRING", "description": "Comma-separated IFC entities (e.g., IfcWall, IfcDoor)." },
+                            predefinedType: { "type": "STRING", "description": "Predefined type of the IFC entity (e.g., STANDARD, FIREDOOR)." },
+                            minOccurs: { "type": "INTEGER", "description": "Minimum occurrences for this applicability (default 1)." },
+                            maxOccurs: { "type": "STRING", "description": "Maximum occurrences for this applicability (e.g., unbounded, 1)." },
+                            classifications: {
+                                "type": "ARRAY",
+                                "items": {
+                                    "type": "OBJECT",
+                                    "properties": {
+                                        "value": { "type": "STRING", "description": "Classification value (e.g., fire-rated)." },
+                                        "system": { "type": "STRING", "description": "Classification system (e.g., OmniClass)." }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    property: {
+                        type: "OBJECT",
+                        properties: {
+                            propertySet: { "type": "STRING", "description": "IFC PropertySet name (e.g., Pset_WallCommon)." },
+                            name: { "type": "STRING", "description": "Property name (e.g., FireRating)." },
+                            minOccurs: { "type": "INTEGER", "description": "Minimum occurrences for this property (default 1)." },
+                            maxOccurs: { "type": "STRING", "description": "Maximum occurrences for this property (e.g., unbounded, 1)." },
+                            dataType: { "type": "STRING", "description": "IFC data type (e.g., IfcText, IfcBoolean, IfcMeasureValue)." },
+                            measure: { "type": "STRING", "description": "IFC measure type (e.g., IfcTimeMeasure, IfcLengthMeasure)." },
+                            unit: { "type": "STRING", "description": "Unit (e.g., HOUR, METRE)." },
+                            uri: { "type": "STRING", "description": "URI for the property (e.g., https://identifier.buildingsmart.org/uri/...)."},
+                            cardinality: { "type": "STRING", "description": "Cardinality (e.g., required, optional)."},
+                            valueConstraint: {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "type": { "type": "STRING", "enum": ["none", "string", "regex", "enumeration", "bounded", "boolean"], "description": "Type of value constraint." },
+                                    "value": { "type": "STRING", "description": "Specific string or boolean value." },
+                                    "pattern": { "type": "STRING", "description": "Regular expression pattern." },
+                                    "enum": { "type": "ARRAY", "items": { "type": "STRING" }, "description": "Array of enumeration values." },
+                                    "minInclusive": { "type": "STRING", "description": "Minimum inclusive value for bounded type." },
+                                    "maxInclusive": { "type": "STRING", "description": "Maximum inclusive value for bounded type." },
+                                    "minExclusive": { "type": "STRING", "description": "Minimum exclusive value for bounded type." },
+                                    "maxExclusive": { "type": "STRING", "description": "Maximum exclusive value for bounded type." },
+                                    "expression": { "type": "STRING", "description": "The expression value for custom value types (e.g., xs:string type definition)." }
+                                }
+                            },
+                            requiredValue: { "type": "BOOLEAN", "description": "If true, the value for the property is required." },
+                            classifications: {
+                                "type": "ARRAY",
+                                "items": {
+                                    "type": "OBJECT",
+                                    "properties": {
+                                        "value": { "type": "STRING", "description": "Classification value for the property." },
+                                        "system": { "type": "STRING", "description": "Classification system for the property." }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "required": ["spec", "applicability", "property"]
+            }
+        };
+
+
+        // --- Utility Functions ---
+
+        /**
+         * Displays a temporary message box.
+         * @param {string} message - The message to display.
+         */
+        function showMessageBox(message) {
+            messageBox.textContent = message;
+            messageBox.classList.add('show');
+            setTimeout(() => {
+                messageBox.classList.remove('show');
+            }, 3000);
+        }
+
+        /**
+         * Displays a custom confirmation modal.
+         * @param {string} message - The message to display in the modal.
+         * @returns {Promise<boolean>} Resolves true if confirmed, false if cancelled.
+         */
+        function showCustomConfirm(message) {
+            return new Promise((resolve) => {
+                modalMessage.textContent = message;
+                customConfirmModal.classList.add('show');
+
+                const confirmHandler = () => {
+                    customConfirmModal.classList.remove('show');
+                    modalConfirmBtn.removeEventListener('click', confirmHandler);
+                    modalCancelBtn.removeEventListener('click', cancelHandler);
+                    resolve(true);
+                };
+
+                const cancelHandler = () => {
+                    customConfirmModal.classList.remove('show');
+                    modalConfirmBtn.removeEventListener('click', confirmHandler);
+                    modalCancelBtn.removeEventListener('click', cancelHandler);
+                    resolve(false);
+                };
+
+                modalConfirmBtn.addEventListener('click', confirmHandler);
+                modalCancelBtn.addEventListener('click', cancelHandler);
+            });
+        }
+
+        /**
+         * Applies a temporary highlight animation to an HTML element.
+         * @param {HTMLElement} element - The element to highlight.
+         */
+        function applyHighlight(element) {
+            element.classList.remove('highlighted-field'); // Remove to re-trigger animation if already present
+            void element.offsetWidth; // Trigger reflow
+            element.classList.add('highlighted-field');
+            setTimeout(() => {
+                element.classList.remove('highlighted-field');
+            }, 2000); // Duration of the animation
+        }
+
+
+        /**
+         * Generates a unique ID for new requirements.
+         * @returns {string} A unique ID.
+         */
+        function generateUniqueId() {
+            return `req-${Date.now()}-${nextRequirementId++}`;
+        }
+
+        /**
+         * Safely gets text content from an XML node.
+         * @param {Element} node - The XML node.
+         * @param {string} tagName - The name of the child tag to extract text from.
+         * @returns {string} The text content or an empty string if not found.
+         */
+        function getXmlTextContent(node, tagName) {
+            const element = node.querySelector(tagName);
+            return element ? element.textContent.trim() : '';
+        }
+
+        /**
+         * Adds a classification input group.
+         * @param {'applicability'|'property'} type - The type of classification.
+         * @param {string} [value=''] - Initial classification value.
+         * @param {string} [system=''] - Initial classification system value.
+         */
+        function addClassification(type, value = '', system = '') {
+            const container = type === 'applicability' ? applicabilityClassificationsContainer : propertyClassificationsContainer;
+
+            const div = document.createElement('div');
+            div.className = 'classification-input-group flex items-center gap-2';
+            div.innerHTML = `
+                <input type="text" class="flex-1 border border-gray-300 rounded-md shadow-sm p-2 text-sm focus:ring-blue-500 focus:border-blue-500" placeholder="Classification Value" value="${value}">
+                <input type="text" class="flex-1 border border-gray-300 rounded-md shadow-sm p-2 text-sm focus:ring-blue-500 focus:border-blue-500" placeholder="System (optional)" value="${system}">
+                <button type="button" class="remove-btn bg-red-500 hover:bg-red-600 text-white font-semibold py-1 px-2 rounded-md text-sm transition duration-150">X</button>
+            `;
+            container.appendChild(div);
+
+            div.querySelector('.remove-btn').addEventListener('click', () => {
+                div.remove();
+                saveRequirementDetails();
+            });
+
+            div.querySelectorAll('input').forEach(input => {
+                input.addEventListener('input', saveRequirementDetails);
+            });
+        }
+
+        /**
+         * Renders dynamic value input fields based on the selected value type.
+         * @param {object} [valueConstraint={}] - Existing value constraints to pre-fill.
+         */
+        function renderDynamicValueInputs(valueConstraint = {}) {
+            dynamicValueInputsDiv.innerHTML = ''; // Clear previous inputs
+
+            const valueType = valueTypeSelect.value;
+            let html = '';
+
+            switch (valueType) {
+                case 'string':
+                    html = `
+                        <label for="string-value" class="block text-sm font-medium text-gray-700 mb-1">String Value</label>
+                        <input type="text" id="string-value" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 text-sm focus:ring-blue-500 focus:border-blue-500" placeholder="e.g., External, Internal" value="${valueConstraint.value || ''}">
+                    `;
+                    break;
+                case 'regex':
+                    html = `
+                        <label for="regex-pattern" class="block text-sm font-medium text-gray-700 mb-1">Regular Expression Pattern</label>
+                        <input type="text" id="regex-pattern" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 text-sm focus:ring-blue-500 focus:border-blue-500" placeholder="e.g., ^(External|Internal)$" value="${valueConstraint.pattern || ''}">
+                    `;
+                    break;
+                case 'enumeration':
+                    html = `
+                        <label for="enumeration-values" class="block text-sm font-medium text-gray-700 mb-1">Enumeration Values (comma-separated)</label>
+                        <textarea id="enumeration-values" rows="4" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 text-sm focus:ring-blue-500 focus:border-blue-500 resize-y" placeholder="e.g., TRUE, FALSE, UNKNOWN">${(valueConstraint.enum || []).join(', ')}</textarea>
+                    `;
+                    break;
+                case 'bounded':
+                    html = `
+                        <div class="flex space-x-4">
+                            <div class="flex-1">
+                                <label for="min-inclusive" class="block text-sm font-medium text-gray-700 mb-1">Min Inclusive</label>
+                                <input type="text" id="min-inclusive" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 text-sm focus:ring-blue-500 focus:border-blue-500" value="${valueConstraint.minInclusive || ''}">
+                            </div>
+                            <div class="flex-1">
+                                <label for="max-inclusive" class="block text-sm font-medium text-gray-700 mb-1">Max Inclusive</label>
+                                <input type="text" id="max-inclusive" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 text-sm focus:ring-blue-500 focus:border-blue-500" value="${valueConstraint.maxInclusive || ''}">
+                            </div>
+                        </div>
+                        <div class="flex space-x-4 mt-4">
+                            <div class="flex-1">
+                                <label for="min-exclusive" class="block text-sm font-medium text-gray-700 mb-1">Min Exclusive</label>
+                                <input type="text" id="min-exclusive" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 text-sm focus:ring-blue-500 focus:border-blue-500" value="${valueConstraint.minExclusive || ''}">
+                            </div>
+                            <div class="flex-1">
+                                <label for="max-exclusive" class="block text-sm font-medium text-gray-700 mb-1">Max Exclusive</label>
+                                <input type="text" id="max-exclusive" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 text-sm focus:ring-blue-500 focus:border-blue-500" value="${valueConstraint.maxExclusive || ''}">
+                            </div>
+                        </div>
+                    `;
+                    break;
+                case 'boolean':
+                    html = `
+                        <label for="boolean-value" class="block text-sm font-medium text-gray-700 mb-1">Boolean Value</label>
+                        <select id="boolean-value" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 text-sm focus:ring-blue-500 focus:border-blue-500">
+                            <option value="">Select...</option>
+                            <option value="true" ${valueConstraint.value === true ? 'selected' : ''}>True</option>
+                            <option value="false" ${valueConstraint.value === false ? 'selected' : ''}>False</option>
+                        </select>
+                    `;
+                    break;
+                case 'none':
+                default:
+                    html = `
+                        <p class="text-sm text-gray-500">No specific value constraint selected.</p>
+                    `;
+                    break;
+            }
+            dynamicValueInputsDiv.innerHTML = html;
+
+            // Add event listeners to newly created inputs
+            dynamicValueInputsDiv.querySelectorAll('input, select, textarea').forEach(input => {
+                input.addEventListener('input', saveRequirementDetails);
+            });
+        }
+
+        /**
+         * Adds a new requirement to the global data structure.
+         * @param {object} [newRequirement={}] - Optional initial data for the new requirement.
+         * @param {boolean} [skipHistory=false] - If true, this action will not be added to history.
+         * @param {boolean} [highlight=false] - If true, the added requirement will be highlighted.
+         */
+        function addRequirement(newRequirement = {}, skipHistory = false, highlight = false) {
+            if (!skipHistory) saveHistory();
+            const requirement = {
+                id: generateUniqueId(),
+                spec: {
+                    name: '',
+                    description: '',
+                    documentation: '',
+                    auditId: '',
+                    version: '',
+                    ifcVersion: '',
+                    identifier: '',
+                },
+                applicability: {
+                    entity: '',
+                    predefinedType: '',
+                    minOccurs: 1,
+                    maxOccurs: 'unbounded',
+                    classifications: []
+                },
+                property: {
+                    propertySet: '',
+                    name: '',
+                    minOccurs: 1,
+                    maxOccurs: 'unbounded',
+                    dataType: '',
+                    measure: '',
+                    unit: '',
+                    uri: '',
+                    cardinality: '',
+                    valueConstraint: {
+                        type: 'none', // 'none', 'string', 'regex', 'enumeration', 'bounded', 'boolean'
+                        value: '', // For string, boolean
+                        pattern: '', // For regex
+                        enum: [],    // For enumeration
+                        minInclusive: '', maxInclusive: '', // For bounded
+                        minExclusive: '', maxExclusive: ''  // For bounded
+                    },
+                    requiredValue: false,
+                    classifications: [],
+                },
+                ...JSON.parse(JSON.stringify(newRequirement)), // Deep copy to prevent reference issues
+                highlight: highlight // Add highlight flag
+            };
+            idsData.requirements.push(requirement);
+            renderRequirementsList();
+            renderTable();
+            if (highlight) {
+                // Highlight logic will be handled in renderTable for table view
+                // For editor view, we'd need to select it and then apply highlight to specific fields
+                // For now, let's just make sure table highlighting works for newly added items.
+            }
+            showMessageBox('New requirement added!');
+        }
+
+        /**
+         * Deletes a requirement from the global data structure.
+         * @param {string} id - The ID of the requirement to delete.
+         * @param {boolean} [skipHistory=false] - If true, this action will not be added to history.
+         */
+        function deleteRequirement(id, skipHistory = false) {
+            if (!skipHistory) saveHistory();
+            idsData.requirements = idsData.requirements.filter(req => req.id !== id);
+            renderRequirementsList();
+            renderTable();
+            // If the deleted requirement was the one being edited, hide the editor
+            if (currentSelectedRequirementId === id) {
+                hideRequirementEditor();
+                geminiOutputPreview.textContent = ''; // Clear Gemini output
+                geminiOutputPreview.classList.add('hidden'); // Hide Gemini output
+            }
+            showMessageBox('Requirement deleted.');
+        }
+
+        /**
+         * Duplicates a requirement.
+         * @param {string} id - The ID of the requirement to duplicate.
+         */
+        function duplicateRequirement(id) {
+            const originalReq = idsData.requirements.find(req => req.id === id);
+            if (originalReq) {
+                // Create a deep copy of the original requirement
+                const duplicatedReq = JSON.parse(JSON.stringify(originalReq));
+                // Assign a new unique ID to the duplicated requirement
+                duplicatedReq.id = generateUniqueId();
+                // Clear any highlight flag from the original if present
+                duplicatedReq.highlight = true; // Highlight the new duplicated entry
+
+                // Add the duplicated requirement to the idsData
+                addRequirement(duplicatedReq, false, true); // Save history, highlight new one
+                showMessageBox('Requirement duplicated!');
+            } else {
+                showMessageBox('Original requirement not found for duplication.');
+            }
+        }
+
+        /**
+         * Selects a requirement for editing and populates the form.
+         * @param {string} id - The ID of the requirement to select.
+         */
+        function selectRequirement(id) {
+            const requirement = idsData.requirements.find(req => req.id === id);
+            if (!requirement) {
+                console.error('Requirement not found:', id);
+                return;
+            }
+
+            currentSelectedRequirementId = id;
+            showRequirementEditor();
+
+            // Highlight selected item in the sidebar
+            document.querySelectorAll('#requirements-list .p-2').forEach(el => {
+                el.classList.remove('bg-blue-100', 'border-blue-400');
+            });
+            const selectedElement = document.getElementById(`req-item-${id}`);
+            if (selectedElement) {
+                selectedElement.classList.add('bg-blue-100', 'border-blue-400');
+            }
+
+            // Populate form fields with selected requirement data
+            currentRequirementIdInput.value = requirement.id;
+
+            // Spec
+            specNameInput.value = requirement.spec.name || '';
+            specDescriptionInput.value = requirement.spec.description || '';
+            specDocumentationInput.value = requirement.spec.documentation || '';
+            specAuditIdInput.value = requirement.spec.auditId || '';
+            specVersionInput.value = requirement.spec.version || '';
+            specIfcVersionInput.value = requirement.spec.ifcVersion || '';
+            specIdentifierInput.value = requirement.spec.identifier || '';
+
+            // Applicability
+            entityInput.value = requirement.applicability.entity || '';
+            entityPredefinedTypeInput.value = requirement.applicability.predefinedType || '';
+            applicabilityMinOccursInput.value = requirement.applicability.minOccurs !== undefined ? requirement.applicability.minOccurs : 1;
+            applicabilityMaxOccursInput.value = requirement.applicability.maxOccurs || 'unbounded';
+            // Clear existing classifications and add them back
+            applicabilityClassificationsContainer.innerHTML = '';
+            (requirement.applicability.classifications || []).forEach(cls => addClassification('applicability', cls.value, cls.system));
+
+            // Property
+            propertySetInput.value = requirement.property.propertySet || '';
+            propertyNameInput.value = requirement.property.name || '';
+            propertyMinOccursInput.value = requirement.property.minOccurs !== undefined ? requirement.property.minOccurs : 1;
+            propertyMaxOccursInput.value = requirement.property.maxOccurs || 'unbounded';
+            dataTypeInput.value = requirement.property.dataType || '';
+            measureInput.value = requirement.property.measure || '';
+            unitInput.value = requirement.property.unit || '';
+            propertyUriInput.value = requirement.property.uri || '';
+            propertyCardinalityInput.value = requirement.property.cardinality || '';
+            // Clear existing classifications and add them back
+            propertyClassificationsContainer.innerHTML = '';
+            (requirement.property.classifications || []).forEach(cls => addClassification('property', cls.value, cls.system));
+
+            // Value Constraint
+            valueTypeSelect.value = requirement.property.valueConstraint.type || 'none';
+            requiredValueCheckbox.checked = requirement.property.requiredValue || false;
+            renderDynamicValueInputs(requirement.property.valueConstraint);
+
+            // Apply highlight if the requirement was just generated by Gemini
+            if (requirement.highlight) {
+                setTimeout(() => {
+                    // Highlight each input field in the editor
+                    document.querySelectorAll('#requirement-editor input, #requirement-editor textarea, #requirement-editor select').forEach(input => {
+                        applyHighlight(input);
+                    });
+                    // Remove highlight flag after applying animation
+                    requirement.highlight = false;
+                }, 100);
+            }
+            
+            // Trigger Gemini explanation for the selected requirement
+            callGeminiAPIForExplanation(requirement);
+        }
+
+        /**
+         * Saves current form data back to the selected requirement in idsData.
+         * @param {boolean} [skipHistory=false] - If true, this action will not be added to history.
+         */
+        function saveRequirementDetails(skipHistory = false) {
+            if (!skipHistory) saveHistory();
+
+            // Update IDS metadata
+            idsData.title = idsTitleInput.value;
+            idsData.subtitle = idsSubtitleInput.value;
+            idsData.version = idsVersionInput.value;
+            idsData.author = idsAuthorInput.value;
+            idsData.date = idsDateInput.value;
+
+            if (!currentSelectedRequirementId) {
+                // If no requirement is selected, just save global IDS metadata
+                updateHiddenData();
+                return;
+            }
+
+            const requirement = idsData.requirements.find(req => req.id === currentSelectedRequirementId);
+            if (!requirement) {
+                console.error('Requirement not found during save:', currentSelectedRequirementId);
+                return;
+            }
+
+            // Update Specification Metadata
+            requirement.spec.name = specNameInput.value;
+            requirement.spec.description = specDescriptionInput.value;
+            requirement.spec.documentation = specDocumentationInput.value;
+            requirement.spec.auditId = specAuditIdInput.value;
+            requirement.spec.version = specVersionInput.value;
+            requirement.spec.ifcVersion = specIfcVersionInput.value;
+            requirement.spec.identifier = specIdentifierInput.value;
+
+            // Update Applicability
+            requirement.applicability.entity = entityInput.value;
+            requirement.applicability.predefinedType = entityPredefinedTypeInput.value;
+            requirement.applicability.minOccurs = parseInt(applicabilityMinOccursInput.value) || 0;
+            requirement.applicability.maxOccurs = applicabilityMaxOccursInput.value;
+            requirement.applicability.classifications = Array.from(applicabilityClassificationsContainer.querySelectorAll('.classification-input-group')).map(group => ({
+                value: group.children[0].value,
+                system: group.children[1].value
+            }));
+
+            // Update Property
+            requirement.property.propertySet = propertySetInput.value;
+            requirement.property.name = propertyNameInput.value;
+            requirement.property.minOccurs = parseInt(propertyMinOccursInput.value) || 0;
+            requirement.property.maxOccurs = propertyMaxOccursInput.value;
+            requirement.property.dataType = dataTypeInput.value;
+            requirement.property.measure = measureInput.value;
+            requirement.property.unit = unitInput.value;
+            requirement.property.uri = propertyUriInput.value;
+            requirement.property.cardinality = propertyCardinalityInput.value;
+            requirement.property.requiredValue = requiredValueCheckbox.checked;
+            requirement.property.classifications = Array.from(propertyClassificationsContainer.querySelectorAll('.classification-input-group')).map(group => ({
+                value: group.children[0].value,
+                system: group.children[1].value
+            }));
+
+            // Update Value Constraint
+            requirement.property.valueConstraint = { type: valueTypeSelect.value };
+            switch (valueTypeSelect.value) {
+                case 'string':
+                    requirement.property.valueConstraint.value = document.getElementById('string-value').value;
+                    break;
+                case 'regex':
+                    requirement.property.valueConstraint.pattern = document.getElementById('regex-pattern').value;
+                    break;
+                case 'enumeration':
+                    requirement.property.valueConstraint.enum = document.getElementById('enumeration-values').value.split(',').map(s => s.trim()).filter(s => s);
+                    break;
+                case 'bounded':
+                    requirement.property.valueConstraint.minInclusive = document.getElementById('min-inclusive').value;
+                    requirement.property.valueConstraint.maxInclusive = document.getElementById('max-inclusive').value;
+                    requirement.property.valueConstraint.minExclusive = document.getElementById('min-exclusive').value;
+                    requirement.property.valueConstraint.maxExclusive = document.getElementById('max-exclusive').value;
+                    break;
+                case 'boolean':
+                    const boolVal = document.getElementById('boolean-value').value;
+                    requirement.property.valueConstraint.value = boolVal === 'true' ? true : (boolVal === 'false' ? false : null);
+                    break;
+            }
+
+            renderRequirementsList();
+            renderTable(); // Re-render table on data change
+        }
+
+        /**
+         * Renders the list of requirements in the sidebar, grouped by Entity and PropertySet.
+         */
+        function renderRequirementsList() {
+            requirementsListDiv.innerHTML = ''; // Clear existing list
+
+            if (idsData.requirements.length === 0) {
+                requirementsListDiv.innerHTML = '<p class="text-sm text-gray-500 text-center py-4">No requirements yet. Click \'Add Requirement\' to start.</p>';
+                return;
+            }
+
+            // Group requirements by entity and then by propertySet
+            const groupedByEntity = idsData.requirements.reduce((acc, req) => {
+                const entity = req.applicability?.entity?.trim() || 'Uncategorized Entity'; // Safe access
+                if (!acc[entity]) {
+                    acc[entity] = {};
+                }
+                const propertySet = req.property?.propertySet?.trim() || 'Uncategorized PropertySet'; // Safe access
+                if (!acc[entity][propertySet]) {
+                    acc[entity][propertySet] = [];
+                }
+                acc[entity][propertySet].push(req);
+                return acc;
+            }, {});
+
+            // Sort entities alphabetically
+            const sortedEntities = Object.keys(groupedByEntity).sort();
+
+            sortedEntities.forEach(entity => {
+                const entityCollapsed = collapseStates[`entity_${entity}`] === undefined ? true : collapseStates[`entity_${entity}`];
+                const entityHeader = document.createElement('div');
+                entityHeader.className = `collapsible-header group ${entityCollapsed ? 'collapsed' : ''}`;
+                entityHeader.innerHTML = `
+                    <span class="text-blue-800 font-bold">${entity}</span>
+                    <span class="arrow-icon text-gray-600 transform ${entityCollapsed ? 'rotate(-90)' : ''}">&#9660;</span>
+                `;
+                entityHeader.addEventListener('click', () => {
+                    collapseStates[`entity_${entity}`] = !collapseStates[`entity_${entity}`];
+                    renderRequirementsList(); // Re-render to apply new collapse state
+                });
+                requirementsListDiv.appendChild(entityHeader);
+
+                const entityContent = document.createElement('div');
+                entityContent.className = `collapsible-content ${entityCollapsed ? 'collapsed' : ''}`;
+
+                // Sort property sets alphabetically within each entity
+                const sortedPropertySets = Object.keys(groupedByEntity[entity]).sort();
+
+                sortedPropertySets.forEach(propertySet => {
+                    const psCollapsed = collapseStates[`ps_${entity}_${propertySet}`] === undefined ? true : collapseStates[`ps_${entity}_${propertySet}`];
+                    const propertySetHeader = document.createElement('div');
+                    propertySetHeader.className = `collapsible-header bg-gray-100 text-gray-700 text-sm pl-4 mt-2 group ${psCollapsed ? 'collapsed' : ''}`;
+                    propertySetHeader.innerHTML = `
+                        <span>${propertySet}</span>
+                        <span class="arrow-icon text-gray-500 transform ${psCollapsed ? 'rotate(-90)' : ''}">&#9660;</span>
+                    `;
+                    propertySetHeader.addEventListener('click', (event) => {
+                        event.stopPropagation(); // Prevent entity header from collapsing
+                        collapseStates[`ps_${entity}_${propertySet}`] = !collapseStates[`ps_${entity}_${propertySet}`];
+                        renderRequirementsList(); // Re-render to apply new collapse state
+                    });
+                    entityContent.appendChild(propertySetHeader);
+
+                    const propertySetContent = document.createElement('div');
+                    propertySetContent.className = `collapsible-content ${psCollapsed ? 'collapsed' : ''} pl-6`;
+
+                    // Sort requirements by property name within each property set
+                    const sortedRequirementsInPs = [...groupedByEntity[entity][propertySet]].sort((a, b) => {
+                        // Safe access for property name
+                        const nameA = (a.property?.name || '').toLowerCase();
+                        const nameB = (b.property?.name || '').toLowerCase();
+                        if (nameA < nameB) return -1;
+                        if (nameA > nameB) return 1;
+                        return 0;
+                    });
+
+
+                    sortedRequirementsInPs.forEach(req => {
+                        const div = document.createElement('div');
+                        div.id = `req-item-${req.id}`;
+                        div.className = `flex justify-between items-center p-2 rounded-md border border-gray-200 cursor-pointer hover:bg-gray-50 transition duration-150 ease-in-out text-sm ${currentSelectedRequirementId === req.id ? 'bg-blue-100 border-blue-400' : ''}`;
+                        div.innerHTML = `
+                            <span>${req.property?.name || 'Untitled Property'}</span>
+                            <div class="flex items-center space-x-1">
+                                <button class="duplicate-req-btn text-green-500 hover:text-green-700 text-xs px-2 py-1 rounded-md transition duration-150" data-id="${req.id}">📋</button>
+                                <button class="delete-req-btn text-red-500 hover:text-red-700 text-xs px-2 py-1 rounded-md transition duration-150" data-id="${req.id}">🗑️</button>
+                            </div>
+                        `;
+                        div.addEventListener('click', () => selectRequirement(req.id));
+                        propertySetContent.appendChild(div);
+                    });
+                    entityContent.appendChild(propertySetContent);
+                });
+                requirementsListDiv.appendChild(entityContent);
+            });
+
+            // Add event listeners for delete and duplicate buttons
+            requirementsListDiv.querySelectorAll('.delete-req-btn').forEach(button => {
+                button.addEventListener('click', (event) => {
+                    event.stopPropagation(); // Prevent selecting the item when deleting
+                    const id = button.dataset.id;
+                    deleteRequirement(id);
+                });
+            });
+
+            requirementsListDiv.querySelectorAll('.duplicate-req-btn').forEach(button => {
+                button.addEventListener('click', (event) => {
+                    event.stopPropagation(); // Prevent selecting the item when duplicating
+                    const id = button.dataset.id;
+                    duplicateRequirement(id);
+                });
+            });
+            updateHiddenData(); // Update hidden input after rendering list
+        }
+
+        /**
+         * Shows the requirement editor and hides the table view.
+         */
+        function showRequirementEditor() {
+            requirementEditor.classList.remove('hidden');
+            tableViewContainer.classList.add('hidden');
+            viewToggleBtn.textContent = 'Switch to Table View';
+            idsData.currentView = 'editor';
+        }
+
+        /**
+         * Hides the requirement editor and shows the table view.
+         */
+        function hideRequirementEditor() {
+            requirementEditor.classList.add('hidden');
+            tableViewContainer.classList.remove('hidden');
+            viewToggleBtn.textContent = 'Switch to Editor View';
+            idsData.currentView = 'table';
+            currentSelectedRequirementId = null; // Deselect any active requirement
+            renderRequirementsList(); // Clear highlight
+            geminiOutputPreview.textContent = ''; // Clear Gemini output
+            geminiOutputPreview.classList.add('hidden'); // Hide Gemini output
+        }
+
+        /**
+         * Highlights the given text within a string.
+         * @param {string} text - The original text.
+         * @param {string} searchTerm - The term to highlight.
+         * @returns {string} The text with `<span>` tags for highlighting.
+         */
+        function highlightText(text, searchTerm) {
+            // Ensure both text and searchTerm are strings before proceeding
+            const safeText = String(text || '');
+            const safeSearchTerm = String(searchTerm || '');
+
+            if (!safeSearchTerm) return safeText;
+            const regex = new RegExp(`(${safeSearchTerm})`, 'gi');
+            return safeText.replace(regex, '<span class="highlight">$1</span>');
+        }
+
+        /**
+         * Renders the table view of all requirements.
+         */
+        function renderTable() {
+            idsTableBody.innerHTML = ''; // Clear existing table rows
+
+            // Ensure searchTerm is a string
+            const searchTerm = String(tableSearchInput.value || '').toLowerCase();
+            const filteredRequirements = idsData.requirements.filter(req => {
+                if (!searchTerm) return true; // Show all if no search term
+
+                // Check all relevant fields for the search term, safely accessing nested properties
+                const fieldsToSearch = [
+                    String(req.spec?.name || ''),
+                    String(req.applicability?.entity || ''),
+                    String(req.applicability?.predefinedType || ''),
+                    String(req.property?.propertySet || ''),
+                    String(req.property?.name || ''),
+                    String(req.property?.dataType || ''),
+                    String(req.property?.measure || ''),
+                    String(req.property?.unit || ''),
+                    String(req.spec?.description || ''),
+                    // Include classifications safely
+                    ...(req.applicability?.classifications || []).map(c => `${String(c?.value || '')} ${String(c?.system || '')}`),
+                    ...(req.property?.classifications || []).map(c => `${String(c?.value || '')} ${String(c?.system || '')}`)
+                ];
+
+                return fieldsToSearch.some(field => String(field || '').toLowerCase().includes(searchTerm));
+            });
+
+
+            const sortedRequirements = [...filteredRequirements];
+
+            if (idsData.sortColumn) {
+                sortedRequirements.sort((a, b) => {
+                    let valA, valB;
+
+                    if (idsData.sortColumn === 'runningId') {
+                        return 0; // No specific sort logic for this column here
+                    } else if (idsData.sortColumn === 'applicabilityClassifications') {
+                        valA = (a.applicability?.classifications || []).map(c => String(c?.value || '')).join(', ').toLowerCase();
+                        valB = (b.applicability?.classifications || []).map(c => String(c?.value || '')).join(', ').toLowerCase();
+                    } else if (idsData.sortColumn === 'propertyClassifications') {
+                        valA = (a.property?.classifications || []).map(c => String(c?.value || '')).join(', ').toLowerCase();
+                        valB = (b.property?.classifications || []).map(c => String(c?.value || '')).join(', ').toLowerCase();
+                    }
+                    else if (idsData.sortColumn.includes('.')) {
+                        // Handle nested properties like spec.description or applicability.entity
+                        const [parent, child] = idsData.sortColumn.split('.');
+                        valA = a[parent] ? a[parent][child] : '';
+                        valB = b[parent] ? b[parent][child] : '';
+                    } else {
+                        // Handle top-level properties like 'id'
+                        valA = a[idsData.sortColumn];
+                        valB = b[idsData.sortColumn];
+                    }
+
+                    // Handle numerical sorting for minOccurs
+                    if (idsData.sortColumn.includes('minOccurs') && typeof valA === 'number' && typeof valB === 'number') {
+                         return idsData.sortDirection === 'asc' ? valA - valB : valB - valA;
+                    }
+
+                    // Default to localeCompare for string comparison, ensuring values are strings
+                    valA = String(valA || '').toLowerCase();
+                    valB = String(valB || '').toLowerCase();
+
+                    if (valA < valB) {
+                        return idsData.sortDirection === 'asc' ? -1 : 1;
+                    }
+                    if (valA > valB) {
+                        return idsData.sortDirection === 'asc' ? 1 : -1;
+                    }
+                    return 0;
+                });
+            }
+
+            sortedRequirements.forEach((req, index) => { // Added index to get running number
+                const row = idsTableBody.insertRow();
+                row.dataset.id = req.id; // Store ID on the row
+
+                // Helper to create editable cell with tooltip and highlighting
+                const createEditableCell = (value, field, isTextArea = false) => {
+                    const cell = row.insertCell();
+                    // Add highlight class to the cell if the requirement has the highlight flag
+                    if (req.highlight) {
+                        applyHighlight(cell);
+                    }
+
+                    // Tooltip logic (errors or full value)
+                    let tooltipText = String(value || ''); // Ensure tooltip text is a string
+                    if (req.errors && req.errors[field]) {
+                        tooltipText = req.errors[field];
+                        cell.classList.add('border-red-500', 'border-2'); // Indicate error visually
+                    }
+                    cell.title = tooltipText;
+
+                    const input = document.createElement(isTextArea ? 'textarea' : 'input');
+                    input.type = 'text';
+                    input.className = 'w-full h-full p-1 border rounded focus:outline-none focus:ring-1 focus:ring-blue-500';
+                    input.value = String(value || ''); // Ensure input value is a string
+                    if (isTextArea) {
+                        input.rows = 2; // Default rows for textarea
+                        input.style.resize = 'vertical'; // Allow vertical resize
+                    }
+                    input.addEventListener('input', (event) => {
+                        // Update the corresponding data in idsData
+                        const currentReq = idsData.requirements.find(r => r.id === req.id);
+                        if (currentReq) {
+                            // Handle nested properties for update
+                            if (field.includes('.')) {
+                                const [parent, child] = field.split('.');
+                                if (!currentReq[parent]) currentReq[parent] = {}; // Ensure parent object exists
+                                currentReq[parent][child] = event.target.value;
+                            } else {
+                                currentReq[field] = event.target.value;
+                            }
+                            // Clear error on manual edit
+                            if (currentReq.errors && currentReq.errors[field]) {
+                                delete currentReq.errors[field];
+                                cell.classList.remove('border-red-500', 'border-2');
+                                cell.title = input.value; // Reset tooltip
+                            }
+                            updateHiddenData(); // Save changes to hidden field
+                        }
+                    });
+
+                    // For display, use a div with innerHTML for highlighting and show error class
+                    const displayDiv = document.createElement('div');
+                    displayDiv.innerHTML = highlightText(String(value || ''), searchTerm); // Ensure value is string
+                    displayDiv.className = 'w-full h-full p-1 ' + (req.errors && req.errors[field] ? 'border-red-500 border-2' : '');
+                    cell.appendChild(displayDiv);
+
+
+                    // Add an event listener to switch to input on click/focus for editing
+                    cell.addEventListener('click', () => {
+                        if (cell.contains(input)) return; // Already editing
+                        cell.innerHTML = ''; // Clear display div
+                        cell.appendChild(input);
+                        input.focus();
+                    });
+                    input.addEventListener('blur', () => {
+                        // When input loses focus, switch back to display div (with highlighting if applicable)
+                        cell.innerHTML = '';
+                        const displayDiv = document.createElement('div');
+                        displayDiv.innerHTML = highlightText(String(input.value || ''), searchTerm); // Ensure input.value is string
+                        displayDiv.className = 'w-full h-full p-1 ' + (req.errors && req.errors[field] ? 'border-red-500 border-2' : '');
+                        cell.appendChild(displayDiv);
+                    });
+
+                    return cell;
+                };
+
+                // Helper to create read-only classification cell with tooltip and highlighting
+                const createClassificationCell = (classifications, searchTerm, fieldName) => {
+                    const cell = row.insertCell();
+                    // Ensure all parts of classification are strings before joining
+                    const textContent = (classifications || []).map(c => `${String(c?.value || '')}${String(c?.system || '') ? ` (${String(c?.system || '')})` : ''}`).join(', ');
+                    
+                    // Add highlight class to the cell if the requirement has the highlight flag
+                    if (req.highlight) {
+                        applyHighlight(cell);
+                    }
+
+                    // Tooltip logic (errors or full value)
+                    let tooltipText = textContent || '';
+                    if (req.errors && req.errors[fieldName]) {
+                        tooltipText = req.errors[fieldName];
+                        cell.classList.add('border-red-500', 'border-2'); // Indicate error visually
+                    }
+                    cell.title = tooltipText;
+
+
+                    const displayDiv = document.createElement('div');
+                    displayDiv.innerHTML = highlightText(textContent, searchTerm);
+                    displayDiv.className = 'w-full h-full p-1';
+                    cell.appendChild(displayDiv);
+                    return cell;
+                };
+
+
+                // ID (Running number starting from 1)
+                row.insertCell().textContent = index + 1;
+
+                // Spec Name
+                createEditableCell(req.spec?.name, 'spec.name');
+
+                // Entity
+                createEditableCell(req.applicability?.entity, 'applicability.entity');
+
+                // Entity Predefined Type
+                createEditableCell(req.applicability?.predefinedType, 'applicability.predefinedType');
+
+                // Applicability Classifications
+                createClassificationCell(req.applicability?.classifications, searchTerm, 'applicability.classifications');
+
+                // Property Set
+                createEditableCell(req.property?.propertySet, 'property.propertySet');
+
+                // Property Name
+                createEditableCell(req.property?.name, 'property.name');
+
+                // Property Classifications
+                createClassificationCell(req.property?.classifications, searchTerm, 'property.classifications');
+
+                // Data Type
+                createEditableCell(req.property?.dataType, 'property.dataType');
+
+                // Measure
+                createEditableCell(req.property?.measure, 'property.measure');
+
+                // Unit
+                createEditableCell(req.property?.unit, 'property.unit');
+
+                // Value Constraint (Stringified JSON for display)
+                const valueConstraintCell = row.insertCell();
+                const valueConstraintContent = JSON.stringify(req.property?.valueConstraint || {}, null, 2);
+                valueConstraintCell.title = valueConstraintContent; // Tooltip shows full JSON
+                valueConstraintCell.innerHTML = highlightText(valueConstraintContent, searchTerm);
+                if (req.highlight) {
+                    applyHighlight(valueConstraintCell);
+                }
+
+
+                // Description (Editable as textarea)
+                createEditableCell(req.spec?.description, 'spec.description', true);
+
+                // Actions cell
+                const actionsCell = row.insertCell();
+                actionsCell.className = 'text-center';
+                const editBtn = document.createElement('button');
+                editBtn.className = 'bg-blue-500 hover:bg-blue-600 text-white font-semibold py-1 px-3 rounded-md text-sm transition duration-150 mr-2';
+                editBtn.textContent = 'Edit';
+                editBtn.addEventListener('click', () => {
+                    selectRequirement(req.id);
+                });
+                actionsCell.appendChild(editBtn);
+
+                const duplicateBtn = document.createElement('button');
+                duplicateBtn.className = 'bg-green-500 hover:bg-green-600 text-white font-semibold py-1 px-3 rounded-md text-sm transition duration-150 mr-2';
+                duplicateBtn.textContent = 'Duplicate';
+                duplicateBtn.addEventListener('click', () => {
+                    duplicateRequirement(req.id);
+                });
+                actionsCell.appendChild(duplicateBtn);
+
+                const deleteBtn = document.createElement('button');
+                deleteBtn.className = 'bg-red-500 hover:bg-red-600 text-white font-semibold py-1 px-3 rounded-md text-sm transition duration-150';
+                deleteBtn.textContent = 'Delete';
+                deleteBtn.addEventListener('click', () => {
+                    deleteRequirement(req.id);
+                });
+                actionsCell.appendChild(deleteBtn);
+
+                // Remove highlight flag after rendering for this requirement
+                req.highlight = false;
+            });
+
+            // Update sort icons
+            document.querySelectorAll('.ids-table th.sortable').forEach(header => {
+                const sortIcon = header.querySelector('.sort-icon');
+                sortIcon.className = 'sort-icon'; // Reset classes
+
+                if (header.dataset.sortColumn === idsData.sortColumn) {
+                    sortIcon.classList.add(idsData.sortDirection);
+                }
+            });
+
+            updateHiddenData();
+        }
+
+        /**
+         * Saves a snapshot of the current idsData to the history stack.
+         */
+        function saveHistory() {
+            // Only save if the data has changed significantly from the last state
+            const currentDataString = JSON.stringify(idsData);
+            if (history.length > 0 && JSON.stringify(history[history.length - 1]) === currentDataString) {
+                return; // No change, don't save to history
+            }
+            if (history.length >= MAX_HISTORY_STEPS) {
+                history.shift(); // Remove the oldest state
+            }
+            history.push(JSON.parse(currentDataString)); // Deep copy the current state
+        }
+
+        /**
+         * Reverts the idsData to the previous state in the history.
+         */
+        function undoLastChange() {
+            if (history.length > 0) {
+                idsData = history.pop(); // Pop the last state (which is the current one)
+                if (history.length > 0) {
+                    idsData = history.pop(); // Pop the actual previous state
+                } else {
+                    // If history is empty after popping, revert to initial empty state
+                    idsData = { title: '', subtitle: '', version: '1.0', author: '', date: '', requirements: [], currentView: 'table', sortColumn: null, sortDirection: 'asc' };
+                }
+                // Re-initialize collapse states for the restored data
+                collapseStates = {};
+                idsData.requirements.forEach(req => {
+                    const entity = req.applicability?.entity?.trim() || 'Uncategorized Entity';
+                    const propertySet = req.property?.propertySet?.trim() || 'Uncategorized PropertySet';
+                    collapseStates[`entity_${entity}`] = true;
+                    collapseStates[`ps_${entity}_${propertySet}`] = true;
+                });
+
+                // Repopulate general IDS fields
+                idsTitleInput.value = idsData.title || '';
+                idsSubtitleInput.value = idsData.subtitle || '';
+                idsVersionInput.value = idsData.version || '1.0';
+                idsAuthorInput.value = idsData.author || '';
+                idsDateInput.value = idsData.date || '';
+
+
+                renderRequirementsList();
+                renderTable();
+                hideRequirementEditor(); // Hide editor after undoing
+                geminiOutputPreview.textContent = ''; // Clear Gemini output
+                geminiOutputPreview.classList.add('hidden'); // Hide Gemini output
+                showMessageBox('Last change undone!');
+            } else {
+                showMessageBox('No more changes to undo.');
+            }
+        }
+
+
+        /**
+         * Updates the hidden input field with the current idsData.
+         * This data is then saved with the HTML file itself.
+         */
+        function updateHiddenData() {
+            // Also save collapse states
+            const dataToStore = {
+                ...idsData,
+                collapseStates: collapseStates
+            };
+            idsDataStorageInput.value = JSON.stringify(dataToStore);
+        }
+
+        /**
+         * Loads IDS data from the hidden input field when the page loads.
+         */
+        function initializeFromStoredData() {
+            const storedData = idsDataStorageInput.value;
+            if (storedData) {
+                try {
+                    const parsedData = JSON.parse(storedData);
+                    idsData = parsedData;
+                    // Find the highest existing ID and set nextRequirementId
+                    if (idsData.requirements && idsData.requirements.length > 0) {
+                        const maxId = Math.max(...idsData.requirements.map(req => {
+                            const match = req.id.match(/req-(\d+)-(\d+)/);
+                            return match ? parseInt(match[2]) : 0;
+                        }));
+                        nextRequirementId = maxId + 1;
+                    }
+
+                    // Do NOT auto-populate when loading from an existing file
+                    idsTitleInput.value = idsData.title || '';
+                    idsSubtitleInput.value = idsData.subtitle || '';
+                    idsVersionInput.value = idsData.version || '1.0';
+                    idsAuthorInput.value = idsData.author || '';
+                    idsDateInput.value = idsData.date || '';
+
+                    // Restore collapse states from parsedData if available
+                    if (parsedData.collapseStates) {
+                        collapseStates = parsedData.collapseStates;
+                    } else {
+                        // Re-initialize if not present in old file
+                        idsData.requirements.forEach(req => {
+                            const entity = req.applicability?.entity?.trim() || 'Uncategorized Entity';
+                            const propertySet = req.property?.propertySet?.trim() || 'Uncategorized PropertySet';
+                            collapseStates[`entity_${entity}`] = true;
+                            collapseStates[`ps_${entity}_${propertySet}`] = true;
+                        });
+                    }
+
+                    // Set initial view based on stored data or default
+                    if (idsData.currentView === 'table') {
+                        hideRequirementEditor();
+                    } else {
+                        showRequirementEditor();
+                    }
+
+                    renderRequirementsList();
+                    renderTable();
+                    saveHistory(); // Save initial state to history
+                } catch (e) {
+                    console.error("Error parsing stored IDS data:", e);
+                    // Reset to default if parsing fails
+                    idsData = { title: '', subtitle: '', version: '1.0', author: '', date: '', requirements: [], currentView: 'table', sortColumn: null, sortDirection: 'asc' };
+                    // Re-run initial population logic
+                    const today = new Date().toISOString().slice(0, 10);
+                    idsTitleInput.value = `Document Title_${today}`;
+                    idsVersionInput.value = '1.0';
+                    idsAuthorInput.value = 'The BIM Catalyst';
+                    idsDateInput.value = today;
+
+                    renderRequirementsList();
+                    renderTable();
+                    saveHistory(); // Save initial empty state
+                }
+            } else {
+                // If no stored data, initialize with a default collapsed state and auto-populate
+                const today = new Date().toISOString().slice(0, 10);
+                idsTitleInput.value = `Document Title_${today}`;
+                idsVersionInput.value = '1.0';
+                idsAuthorInput.value = 'The BIM Catalyst';
+                idsDateInput.value = today;
+
+                idsData.title = idsTitleInput.value;
+                idsData.version = idsVersionInput.value;
+                idsData.author = idsAuthorInput.value;
+                idsData.date = idsDateInput.value;
+
+
+                idsData.requirements.forEach(req => {
+                    const entity = req.applicability?.entity?.trim() || 'Uncategorized Entity';
+                    const propertySet = req.property?.propertySet?.trim() || 'Uncategorized PropertySet';
+                    collapseStates[`entity_${entity}`] = true;
+                    collapseStates[`ps_${entity}_${propertySet}`] = true;
+                });
+                renderRequirementsList();
+                renderTable();
+                saveHistory(); // Save initial empty state
+            }
+        }
+
+        /**
+         * Calls the Gemini API to generate IDS requirements based on a prompt.
+         */
+        async function callGeminiAPI() {
+            const prompt = geminiPromptInput.value.trim();
+            if (!prompt) {
+                showMessageBox('Please enter a prompt to generate requirements.');
+                return;
+            }
+
+            geminiLoadingIndicator.classList.remove('hidden');
+            geminiOutputPreview.classList.add('hidden');
+            geminiErrorMessage.classList.add('hidden');
+            geminiOutputPreview.textContent = '';
+            geminiErrorMessage.textContent = '';
+
+            const DEFAULT_API_KEY = "[REDACTED-SECRET]"; // Default API key
+            let apiKey = googleApiKeyInput.value.trim();
+            if (!apiKey) {
+                apiKey = DEFAULT_API_KEY; // Use default if input is empty
+                console.warn("No API key provided in the input, using default key.");
+            }
+
+
+            try {
+                const chatHistory = [];
+                chatHistory.push({
+                    role: "user",
+                    parts: [{
+                        text: `Generate an array of IDS requirement objects based on the following natural language description.
+                        If the description implies multiple distinct requirements (e.g., for different properties of the same entity, or for different entities), generate a separate IDS object for each.
+                        Ensure all applicable fields in the schema are populated accurately. If a field is not directly inferable, use a reasonable default or leave it empty if there's no logical default (e.g., documentation URI).
+                        Adhere to the principles and structures found in bSDD (buildingSMART Data Dictionary) and the official IDS documentation, specifically referencing the implementers' guide at development · buildingSMART/IDS · GitHub for best practices in defining requirements.
+
+Here are some example structures:
+Example 1 (Single Requirement):
+"All metal doors at escape staircases must be 2 hours fire rated."
+[
+  {
+    "spec": {
+      "name": "FireRatingRequirement",
+      "description": "All metal doors at escape staircases must be 2 hours fire rated.",
+      "documentation": "",
+      "auditId": "",
+      "version": "1.0",
+      "ifcVersion": "IFC4",
+      "identifier": "R1"
+    },
+    "applicability": {
+      "entity": "IfcDoor",
+      "predefinedType": "FIREDOOR",
+      "minOccurs": 1,
+      "maxOccurs": "unbounded",
+      "classifications": [
+        { "value": "EscapeStaircase", "system": "CustomSystem" }
+      ]
+    },
+    "property": {
+      "propertySet": "Pset_DoorCommon",
+      "name": "FireRating",
+      "minOccurs": 1,
+      "maxOccurs": "1",
+      "dataType": "IfcLabel",
+      "measure": "",
+      "unit": "",
+      "uri": "https://identifier.buildingsmart.org/uri/buildingsmart/ifc/4.3/prop/FireRating",
+      "cardinality": "required",
+      "valueConstraint": {
+        "type": "string",
+        "value": "2 hours"
+      },
+      "requiredValue": true,
+      "classifications": []
+    }
+  }
+]
+
+Example 2 (Multiple Properties for Same Entity):
+"All doors must have panels and show dimensions."
+[
+  {
+    "spec": {
+      "name": "DoorPanelRequirement",
+      "description": "All doors must have panels.",
+      "documentation": "",
+      "auditId": "",
+      "version": "1.0",
+      "ifcVersion": "IFC4",
+      "identifier": "R2"
+    },
+    "applicability": {
+      "entity": "IfcDoor",
+      "minOccurs": 1,
+      "maxOccurs": "unbounded",
+      "classifications": []
+    },
+    "property": {
+      "propertySet": "Pset_DoorCommon",
+      "name": "HasPanels",
+      "minOccurs": 1,
+      "maxOccurs": "1",
+      "dataType": "IfcBoolean",
+      "measure": "",
+      "unit": "",
+      "uri": "",
+      "cardinality": "required",
+      "valueConstraint": {
+        "type": "boolean",
+        "value": true
+      },
+      "requiredValue": true,
+      "classifications": []
+    }
+  },
+  {
+    "spec": {
+      "name": "DoorDimensionsRequirement",
+      "description": "All doors must show dimensions.",
+      "documentation": "",
+      "auditId": "",
+      "version": "1.0",
+      "ifcVersion": "IFC4",
+      "identifier": "R3"
+    },
+    "applicability": {
+      "entity": "IfcDoor",
+      "minOccurs": 1,
+      "maxOccurs": "unbounded",
+      "classifications": []
+    },
+    "property": {
+      "propertySet": "Pset_DoorCommon",
+      "name": "OverallWidth",
+      "minOccurs": 1,
+      "maxOccurs": "1",
+      "dataType": "IfcLengthMeasure",
+      "measure": "IfcLengthMeasure",
+      "unit": "METRE",
+      "uri": "https://identifier.buildingsmart.org/uri/buildingsmart/ifc/4.3/prop/OverallWidth",
+      "cardinality": "required",
+      "valueConstraint": {
+        "type": "none"
+      },
+      "requiredValue": false,
+      "classifications": []
+    }
+  }
+]
+
+Example 3 (Multiple Entities with Same Property):
+"All Walls, Slabs, and Columns must have a 'FireRating' property set to 'R60'."
+[
+  {
+    "spec": {
+      "name": "WallFireRatingRequirement",
+      "description": "All Walls must have 'FireRating' property set to 'R60'.",
+      "documentation": "",
+      "auditId": "",
+      "version": "1.0",
+      "ifcVersion": "IFC4",
+      "identifier": "R4"
+    },
+    "applicability": {
+      "entity": "IfcWall",
+      "minOccurs": 1,
+      "maxOccurs": "unbounded",
+      "classifications": []
+    },
+    "property": {
+      "propertySet": "Pset_WallCommon",
+      "name": "FireRating",
+      "minOccurs": 1,
+      "maxOccurs": "1",
+      "dataType": "IfcLabel",
+      "measure": "",
+      "unit": "",
+      "uri": "https://identifier.buildingsmart.org/uri/buildingsmart/ifc/4.3/prop/FireRating",
+      "cardinality": "required",
+      "valueConstraint": {
+        "type": "string",
+        "value": "R60"
+      },
+      "requiredValue": true,
+      "classifications": []
+    }
+  },
+  {
+    "spec": {
+      "name": "SlabFireRatingRequirement",
+      "description": "All Slabs must have 'FireRating' property set to 'R60'.",
+      "documentation": "",
+      "auditId": "",
+      "version": "1.0",
+      "ifcVersion": "IFC4",
+      "identifier": "R5"
+    },
+    "applicability": {
+      "entity": "IfcSlab",
+      "minOccurs": 1,
+      "maxOccurs": "unbounded",
+      "classifications": []
+    },
+    "property": {
+      "propertySet": "Pset_SlabCommon",
+      "name": "FireRating",
+      "minOccurs": 1,
+      "maxOccurs": "1",
+      "dataType": "IfcLabel",
+      "measure": "",
+      "unit": "",
+      "uri": "https://identifier.buildingsmart.org/uri/buildingsmart/ifc/4.3/prop/FireRating",
+      "cardinality": "required",
+      "valueConstraint": {
+        "type": "string",
+        "value": "R60"
+      },
+      "requiredValue": true,
+      "classifications": []
+    }
+  },
+  {
+    "spec": {
+      "name": "ColumnFireRatingRequirement",
+      "description": "All Columns must have 'FireRating' property set to 'R60'.",
+      "documentation": "",
+      "auditId": "",
+      "version": "1.0",
+      "ifcVersion": "IFC4",
+      "identifier": "R6"
+    },
+    "applicability": {
+      "entity": "IfcColumn",
+      "minOccurs": 1,
+      "maxOccurs": "unbounded",
+      "classifications": []
+    },
+    "property": {
+      "propertySet": "Pset_ColumnCommon",
+      "name": "FireRating",
+      "minOccurs": 1,
+      "maxOccurs": "1",
+      "dataType": "IfcLabel",
+      "measure": "",
+      "unit": "",
+      "uri": "https://identifier.buildingsmart.org/uri/buildingsmart/ifc/4.3/prop/FireRating",
+      "cardinality": "required",
+      "valueConstraint": {
+        "type": "string",
+        "value": "R60"
+      },
+      "requiredValue": true,
+      "classifications": []
+    }
+  }
+]
+
+The user's prompt is: "${prompt}"
+
+Provide ONLY the JSON array of IDS requirement objects. Do not include any conversational text or explanation outside the JSON.
+`
+                    }]
+                });
+
+                const payload = {
+                    contents: chatHistory,
+                    generationConfig: {
+                        responseMimeType: "application/json",
+                        responseSchema: IDS_REQUIREMENT_SCHEMA
+                    }
+                };
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
+
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(`API error: ${response.status} - ${errorData.error.message || 'Unknown error'}`);
+                }
+
+                const result = await response.json();
+
+                if (result.candidates && result.candidates.length > 0 &&
+                    result.candidates[0].content && result.candidates[0].content.parts &&
+                    result.candidates[0].content.parts.length > 0) {
+                    const jsonString = result.candidates[0].content.parts[0].text;
+                    geminiOutputPreview.innerHTML = `<h3>Generated Requirements JSON:</h3><pre>${JSON.stringify(JSON.parse(jsonString), null, 2)}</pre>`; // Pretty print for preview
+                    geminiOutputPreview.classList.remove('hidden');
+
+                    const generatedRequirements = JSON.parse(jsonString);
+
+                    if (Array.isArray(generatedRequirements) && generatedRequirements.length > 0) {
+                        saveHistory(); // Save current state before adding generated requirements
+                        generatedRequirements.forEach(req => {
+                            // Validate and set default values for numeric fields
+                            if (typeof req.applicability?.minOccurs !== 'number' || isNaN(req.applicability?.minOccurs)) {
+                                if (!req.applicability) req.applicability = {};
+                                req.applicability.minOccurs = 1;
+                                if (!req.errors) req.errors = {};
+                                req.errors['applicability.minOccurs'] = 'Invalid or missing value for minOccurs, defaulted to 1.';
+                            }
+                            if (typeof req.property?.minOccurs !== 'number' || isNaN(req.property?.minOccurs)) {
+                                if (!req.property) req.property = {};
+                                req.property.minOccurs = 1;
+                                if (!req.errors) req.errors = {};
+                                req.errors['property.minOccurs'] = 'Invalid or missing value for minOccurs, defaulted to 1.';
+                            }
+                             // Ensure maxOccurs is string
+                            req.applicability.maxOccurs = String(req.applicability?.maxOccurs || 'unbounded');
+                            req.property.maxOccurs = String(req.property?.maxOccurs || 'unbounded');
+
+
+                            // Add the requirement with highlight flag
+                            addRequirement(req, true, true); // skipHistory=true, highlight=true
+                        });
+                        showMessageBox(`Successfully generated and added ${generatedRequirements.length} requirements!`);
+                        geminiPromptInput.value = ''; // Clear prompt input
+                    } else {
+                        throw new Error('Gemini did not return an array of requirements or the array is empty.');
+                    }
+                } else {
+                    throw new Error('Gemini response structure is unexpected or content is missing.');
+                }
+            } catch (error) {
+                console.error('Error calling Gemini API:', error);
+                geminiErrorMessage.textContent = `Error generating requirements: ${error.message}`;
+                geminiErrorMessage.classList.remove('hidden');
+                showMessageBox('Failed to generate requirements. Check the error message.');
+            } finally {
+                geminiLoadingIndicator.classList.add('hidden');
+            }
+        }
+
+        /**
+         * Calls the Gemini API to generate an explanation for a given IDS requirement.
+         * @param {object} requirement - The IDS requirement object to explain.
+         */
+        async function callGeminiAPIForExplanation(requirement) {
+            geminiLoadingIndicator.classList.remove('hidden');
+            geminiOutputPreview.classList.add('hidden');
+            geminiErrorMessage.classList.add('hidden');
+            geminiOutputPreview.textContent = '';
+            geminiErrorMessage.textContent = '';
+
+            const DEFAULT_API_KEY = "[REDACTED-SECRET]";
+            let apiKey = googleApiKeyInput.value.trim();
+            if (!apiKey) {
+                apiKey = DEFAULT_API_KEY;
+                console.warn("No API key provided in the input, using default key for explanation.");
+            }
+
+            try {
+                const chatHistory = [];
+                const promptContent = `Analyze the following IDS requirement and provide a concise explanation, focusing on its purpose, the specified entities and properties, and any value constraints.
+Explain how this requirement might be validated in a BIM model and how it relates to common data standards or concepts like buildingSMART Data Dictionary (bSDD) or specific IFC properties.
+Reference the official IDS documentation and implementers guides where relevant for context (e.g., IDS/Documentation/ImplementersDocumentation at development · buildingSMART/IDS · GitHub).
+Output your explanation in Markdown format.
+
+Here is the IDS requirement JSON:
+\`\`\`json
+${JSON.stringify(requirement, null, 2)}
+\`\`\`
+
+Explanation:
+`;
+                chatHistory.push({
+                    role: "user",
+                    parts: [{ text: promptContent }]
+                });
+
+                const payload = { contents: chatHistory };
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
+
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(`API error: ${response.status} - ${errorData.error.message || 'Unknown error'}`);
+                }
+
+                const result = await response.json();
+                if (result.candidates && result.candidates.length > 0 &&
+                    result.candidates[0].content && result.candidates[0].content.parts &&
+                    result.candidates[0].content.parts.length > 0) {
+                    const responseText = result.candidates[0].content.parts[0].text;
+                    geminiOutputPreview.innerHTML = `<h3>Gemini Explanation for Selected Requirement:</h3><pre>${responseText}</pre>`;
+                    geminiOutputPreview.classList.remove('hidden');
+                } else {
+                    throw new Error('Gemini response structure is unexpected or content is missing.');
+                }
+            } catch (error) {
+                console.error('Error calling Gemini API for explanation:', error);
+                geminiErrorMessage.textContent = `Error generating explanation: ${error.message}`;
+                geminiErrorMessage.classList.remove('hidden');
+                showMessageBox('Failed to generate explanation. Check the error message.');
+            } finally {
+                geminiLoadingIndicator.classList.add('hidden');
+            }
+        }
+
+
+        // --- Event Listeners ---
+
+        // API Key Unlock Functionality
+        unlockApiKeyBtn.addEventListener('click', () => {
+            const password = prompt('Enter password to unlock API Key input:');
+            if (password === API_KEY_UNLOCK_PASSWORD) {
+                googleApiKeyInput.disabled = false;
+                googleApiKeyInput.type = 'text'; // Show the key
+                unlockApiKeyBtn.disabled = true;
+                showMessageBox('API Key input unlocked!');
+            } else if (password !== null) { // User didn't cancel
+                showMessageBox('Incorrect password.');
+            }
+        });
+
+
+        // Sidebar Resizer
+        let isResizing = false;
+        resizer.addEventListener('mousedown', (e) => {
+            isResizing = true;
+            document.body.classList.add('resizing'); // Add a class to body for cursor changes
+            document.addEventListener('mousemove', handleMouseMove);
+            document.addEventListener('mouseup', handleMouseUp);
+        });
+
+        function handleMouseMove(e) {
+            if (!isResizing) return;
+            let newWidth = e.clientX;
+            // Constrain width
+            if (newWidth < 200) newWidth = 200;
+            if (newWidth > 500) newWidth = 500;
+            sidebar.style.width = `${newWidth}px`;
+        }
+
+        function handleMouseUp() {
+            isResizing = false;
+            document.body.classList.remove('resizing');
+            document.removeEventListener('mousemove', handleMouseMove);
+            document.removeEventListener('mouseup', handleMouseUp);
+        }
+
+
+        idsTitleInput.addEventListener('input', saveRequirementDetails);
+        idsSubtitleInput.addEventListener('input', saveRequirementDetails);
+        idsVersionInput.addEventListener('input', saveRequirementDetails);
+        idsAuthorInput.addEventListener('input', saveRequirementDetails);
+        idsDateInput.addEventListener('input', saveRequirementDetails);
+
+
+        addRequirementBtn.addEventListener('click', () => addRequirement());
+        addRequirementTableBtn.addEventListener('click', () => addRequirement());
+        removeRequirementBtn.addEventListener('click', () => {
+            if (currentSelectedRequirementId) {
+                deleteRequirement(currentSelectedRequirementId);
+            }
+        });
+
+        clearAllRequirementsBtn.addEventListener('click', async () => {
+            const confirmed = await showCustomConfirm('Are you sure you want to clear ALL requirements? This action cannot be undone.');
+            if (confirmed) {
+                saveHistory(); // Save current state before clearing
+                idsData.requirements = [];
+                renderRequirementsList();
+                renderTable();
+                hideRequirementEditor();
+                geminiOutputPreview.textContent = ''; // Clear Gemini output
+                geminiOutputPreview.classList.add('hidden'); // Hide Gemini output
+                showMessageBox('All requirements cleared!');
+            }
+        });
+
+        undoLastChangeBtn.addEventListener('click', undoLastChange);
+
+
+        copyAllRequirementsBtn.addEventListener('click', () => {
+            // Copy only the requirements array
+            const requirementsJson = JSON.stringify(idsData.requirements, null, 2);
+            // Use document.execCommand('copy') for better iframe compatibility
+            const textarea = document.createElement('textarea');
+            textarea.value = requirementsJson;
+            textarea.style.position = 'fixed'; // Prevent scrolling to bottom of page
+            document.body.appendChild(textarea);
+            textarea.focus();
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showMessageBox('All requirements JSON copied to clipboard!');
+            } catch (err) {
+                console.error('Failed to copy requirements: ', err);
+                showMessageBox('Failed to copy requirements. Please copy manually.');
+            } finally {
+                document.body.removeChild(textarea);
+            }
+        });
+
+        toggleAllRequirementsBtn.addEventListener('click', () => {
+            const shouldCollapseAll = Object.values(collapseStates).every(state => state === true);
+            idsData.requirements.forEach(req => {
+                const entity = req.applicability?.entity?.trim() || 'Uncategorized Entity';
+                const propertySet = req.property?.propertySet?.trim() || 'Uncategorized PropertySet';
+                collapseStates[`entity_${entity}`] = !shouldCollapseAll;
+                collapseStates[`ps_${entity}_${propertySet}`] = !shouldCollapseAll;
+            });
+            renderRequirementsList();
+        });
+
+
+        viewToggleBtn.addEventListener('click', () => {
+            if (idsData.currentView === 'table') {
+                showRequirementEditor();
+            } else {
+                hideRequirementEditor();
+            }
+        });
+
+        // Search input for the table
+        tableSearchInput.addEventListener('input', renderTable);
+
+
+        // Handle sorting for table headers
+        document.querySelectorAll('.ids-table th.sortable').forEach(header => {
+            header.addEventListener('click', () => {
+                const column = header.dataset.sortColumn;
+                if (idsData.sortColumn === column) {
+                    idsData.sortDirection = idsData.sortDirection === 'asc' ? 'desc' : 'asc';
+                } else {
+                    idsData.sortColumn = column;
+                    idsData.sortDirection = 'asc'; // Default to ascending for new column
+                }
+                renderTable(); // Re-render table with new sort order
+            });
+        });
+
+        // Editor input change listeners to save data dynamically
+        specNameInput.addEventListener('input', saveRequirementDetails);
+        specDescriptionInput.addEventListener('input', saveRequirementDetails);
+        specDocumentationInput.addEventListener('input', saveRequirementDetails);
+        specAuditIdInput.addEventListener('input', saveRequirementDetails);
+        specVersionInput.addEventListener('input', saveRequirementDetails);
+        specIfcVersionInput.addEventListener('input', saveRequirementDetails);
+        specIdentifierInput.addEventListener('input', saveRequirementDetails);
+
+        entityInput.addEventListener('input', saveRequirementDetails);
+        entityPredefinedTypeInput.addEventListener('input', saveRequirementDetails);
+        applicabilityMinOccursInput.addEventListener('input', saveRequirementDetails);
+        applicabilityMaxOccursInput.addEventListener('input', saveRequirementDetails);
+
+        propertySetInput.addEventListener('input', saveRequirementDetails);
+        propertyNameInput.addEventListener('input', saveRequirementDetails);
+        propertyMinOccursInput.addEventListener('input', saveRequirementDetails);
+        propertyMaxOccursInput.addEventListener('input', saveRequirementDetails);
+        dataTypeInput.addEventListener('input', saveRequirementDetails);
+        measureInput.addEventListener('input', saveRequirementDetails);
+        unitInput.addEventListener('input', saveRequirementDetails);
+        propertyUriInput.addEventListener('input', saveRequirementDetails);
+        propertyCardinalityInput.addEventListener('input', saveRequirementDetails);
+
+        valueTypeSelect.addEventListener('change', () => {
+            renderDynamicValueInputs(); // Re-render dynamic inputs based on new selection
+            saveRequirementDetails(); // Save the updated value type
+        });
+        requiredValueCheckbox.addEventListener('change', saveRequirementDetails);
+
+        // Add custom field buttons (classifications only, as custom data sections are removed)
+        addApplicabilityClassificationBtn.addEventListener('click', () => addClassification('applicability'));
+        addPropertyClassificationBtn.addEventListener('click', () => addClassification('property'));
+
+
+        // Save as HTML functionality (the "self-saving" part)
+        saveHtmlBtn.addEventListener('click', () => {
+            // Update the hidden input with the latest data
+            updateHiddenData();
+
+            const htmlContent = document.documentElement.outerHTML;
+            const blob = new Blob([htmlContent], { type: 'text/html' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${idsData.title || 'IDS Document'}.html`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showMessageBox('IDS Document saved as HTML!');
+        });
+
+        // Export as .ids file
+        exportIdsBtn.addEventListener('click', () => {
+            // Validate essential fields before export
+            if (!idsData.title) {
+                showMessageBox('Please provide an IDS Document Title before exporting.');
+                return;
+            }
+            if (!idsData.version) {
+                showMessageBox('Please provide an IDS Version before exporting.');
+                return;
+            }
+            if (!idsData.author) {
+                showMessageBox('Please provide an Author before exporting.');
+                return;
+            }
+            if (!idsData.date) {
+                showMessageBox('Please provide a Date before exporting.');
+                return;
+            }
+            if (idsData.requirements.length === 0) {
+                showMessageBox('No requirements to export. Add some requirements first.');
+                return;
+            }
+
+            let xmlString = `<?xml version="1.0" encoding="UTF-8"?>\n`;
+            xmlString += `<ids:ids xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://standards.buildingsmart.org/IDS http://standards.buildingsmart.org/IDS/1.0/ids.xsd" xmlns:ids="http://standards.buildingsmart.org/IDS">\n`;
+
+            // Info section
+            xmlString += `  <ids:title>${idsData.title}</ids:title>\n`;
+            xmlString += `  <ids:version>${idsData.version}</ids:version>\n`;
+            xmlString += `  <ids:author>${idsData.author}</ids:author>\n`;
+            xmlString += `  <ids:date>${idsData.date}</ids:date>\n`;
+
+
+            xmlString += `  <ids:specifications>\n`;
+
+            idsData.requirements.forEach(req => {
+                // <ids:specification>
+                let specAttrs = '';
+                // Ensure safe access with optional chaining and default to empty string
+                if (req.spec?.name) specAttrs += ` name="${req.spec.name}"`;
+                if (req.spec?.ifcVersion) specAttrs += ` ifcVersion="${req.spec.ifcVersion}"`;
+                if (req.spec?.description) specAttrs += ` description="${req.spec.description}"`;
+                if (req.spec?.documentation) specAttrs += ` documentation="${req.spec.documentation}"`;
+                if (req.spec?.auditId) specAttrs += ` auditId="${req.spec.auditId}"`;
+                if (req.spec?.version) specAttrs += ` version="${req.spec.version}"`;
+                if (req.spec?.identifier) specAttrs += ` identifier="${req.spec.identifier}"`;
+
+                xmlString += `    <ids:specification${specAttrs}>\n`;
+
+                // <ids:applicability>
+                let applicabilityAttrs = '';
+                if (req.applicability?.minOccurs !== undefined) applicabilityAttrs += ` minOccurs="${req.applicability.minOccurs}"`;
+                if (req.applicability?.maxOccurs) applicabilityAttrs += ` maxOccurs="${req.applicability.maxOccurs}"`;
+                xmlString += `      <ids:applicability${applicabilityAttrs}>\n`;
+
+                // <ids:entity>
+                let entityAttrs = '';
+                if (req.applicability?.predefinedType) entityAttrs += ` predefinedType="${req.applicability.predefinedType}"`;
+                xmlString += `        <ids:entity${entityAttrs}>\n`;
+                xmlString += `          <ids:name><ids:simpleValue>${req.applicability?.entity || 'UndefinedEntity'}</ids:simpleValue></ids:name>\n`;
+
+                // Add <ids:classification> children directly within ids:entity for applicability based on user's XML example
+                (req.applicability?.classifications || []).forEach(cls => {
+                    if (cls.value?.trim()) {
+                        xmlString += `          <ids:classification>\n`;
+                        xmlString += `            <ids:value><ids:simpleValue>${cls.value.trim()}</ids:simpleValue></ids:value>\n`;
+                        if (cls.system && cls.system.trim()) {
+                            xmlString += `            <ids:system><ids:simpleValue>${cls.system.trim()}</ids:simpleValue></ids:system>\n`;
+                        }
+                        xmlString += `          </ids:classification>\n`;
+                    }
+                });
+
+                xmlString += `        </ids:entity>\n`;
+                xmlString += `      </ids:applicability>\n`;
+
+                // <ids:requirements> (Wrapper for property in IDS 1.0 schema)
+                xmlString += `      <ids:requirements>\n`;
+
+                // <ids:property>
+                let propertyAttrs = '';
+                if (req.property?.dataType) propertyAttrs += ` dataType="${req.property.dataType}"`;
+                if (req.property?.uri) propertyAttrs += ` uri="${req.property.uri}"`;
+                if (req.property?.cardinality) propertyAttrs += ` cardinality="${req.property.cardinality}"`;
+                if (req.property?.minOccurs !== undefined) propertyAttrs += ` minOccurs="${req.property.minOccurs}"`;
+                if (req.property?.maxOccurs) propertyAttrs += ` maxOccurs="${req.property.maxOccurs}"`;
+                if (req.property?.measure) propertyAttrs += ` measure="${req.property.measure}"`;
+                if (req.property?.unit) propertyAttrs += ` unit="${req.property.unit}"`;
+
+                xmlString += `        <ids:property${propertyAttrs}>\n`;
+                xmlString += `          <ids:propertySet><ids:simpleValue>${req.property?.propertySet || 'UndefinedPropertySet'}</ids:simpleValue></ids:propertySet>\n`;
+                xmlString += `          <ids:baseName><ids:simpleValue>${req.property?.name || 'UndefinedProperty'}</ids:simpleValue></ids:baseName>\n`;
+
+                // <ids:value>
+                if (req.property?.valueConstraint?.type && req.property.valueConstraint.type !== 'none') {
+                    let valueAttrs = '';
+                    // The 'required' attribute on <value> is based on requiredValue boolean
+                    if (req.property.requiredValue) valueAttrs += ` required="true"`; 
+
+                    xmlString += `          <ids:value${valueAttrs}>\n`;
+
+                    switch (req.property.valueConstraint.type) {
+                        case 'string':
+                            if (req.property.valueConstraint.value) {
+                                xmlString += `            <xs:string value="${req.property.valueConstraint.value}"/>\n`;
+                            }
+                            break;
+                        case 'regex':
+                            if (req.property.valueConstraint.pattern) {
+                                xmlString += `            <xs:restriction base="xs:string">\n`; // Use xs:restriction with xs:string base for pattern
+                                xmlString += `              <xs:pattern value="${req.property.valueConstraint.pattern}"/>\n`;
+                                xmlString += `            </xs:restriction>\n`;
+                            }
+                            break;
+                        case 'enumeration':
+                            if (req.property.valueConstraint.enum && req.property.valueConstraint.enum.length > 0) {
+                                xmlString += `            <xs:restriction base="xs:string">\n`; // Base type for enumeration in IDS is xs:string
+                                req.property.valueConstraint.enum.forEach(val => {
+                                    if (val.trim()) {
+                                        xmlString += `              <xs:enumeration value="${val.trim()}"/>\n`;
+                                    }
+                                });
+                                xmlString += `            </xs:restriction>\n`;
+                            }
+                            break;
+                        case 'bounded':
+                            let boundedAttrs = '';
+                            if (req.property.valueConstraint.minInclusive) boundedAttrs += ` minInclusive="${req.property.valueConstraint.minInclusive}"`;
+                            if (req.property.valueConstraint.maxInclusive) boundedAttrs += ` maxInclusive="${req.property.valueConstraint.maxInclusive}"`;
+                            if (req.property.valueConstraint.minExclusive) boundedAttrs += ` minExclusive="${req.property.valueConstraint.minExclusive}"`;
+                            if (req.property.valueConstraint.maxExclusive) boundedAttrs += ` maxExclusive="${req.property.valueConstraint.maxExclusive}"`;
+                            if (boundedAttrs) {
+                                // Default to xs:decimal for bounded numeric types as per common IDS examples
+                                xmlString += `            <xs:restriction base="xs:decimal"${boundedAttrs}/>\n`;
+                            }
+                            break;
+                        case 'boolean':
+                            if (req.property.valueConstraint.value !== null) {
+                                xmlString += `            <xs:boolean value="${req.property.valueConstraint.value.toString()}"/>\n`;
+                            }
+                            break;
+                    }
+                    xmlString += `          </ids:value>\n`; // Close ids:value
+                }
+
+                // <ids:classification> for property
+                (req.property?.classifications || []).forEach(cls => {
+                    if (cls.value?.trim()) {
+                        xmlString += `          <ids:classification>\n`;
+                        xmlString += `            <ids:value><ids:simpleValue>${cls.value.trim()}</ids:simpleValue></ids:value>\n`;
+                        if (cls.system && cls.system.trim()) {
+                            xmlString += `            <ids:system><ids:simpleValue>${cls.system.trim()}</ids:simpleValue></ids:system>\n`;
+                        }
+                        xmlString += `          </ids:classification>\n`;
+                    }
+                });
+
+                xmlString += `        </ids:property>\n`;
+                xmlString += `      </ids:requirements>\n`; // Close requirements wrapper
+                xmlString += `    </ids:specification>\n`;
+            });
+
+            xmlString += `  </ids:specifications>\n`;
+            xmlString += `</ids:ids>\n`;
+
+            const blob = new Blob([xmlString], { type: 'application/ids+xml' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${idsData.title || 'IDS Document'}.ids`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showMessageBox('IDS Document exported as .ids file!');
+        });
+
+        // Upload IDS (.ids, .html)
+        uploadIdsBtn.addEventListener('click', () => uploadIdsInput.click());
+        uploadIdsInput.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const content = e.target.result;
+                if (file.name.toLowerCase().endsWith('.html')) {
+                    // Load HTML and extract data
+                    const parser = new DOMParser();
+                    const doc = parser.parseFromString(content, 'text/html');
+                    const hiddenDataElement = doc.getElementById('ids-data-storage');
+                    if (hiddenDataElement && hiddenDataElement.value) {
+                        try {
+                            // Save current state before loading new data
+                            saveHistory();
+                            const parsedData = JSON.parse(hiddenDataElement.value);
+                            idsData = parsedData;
+                            // Find the highest existing ID and set nextRequirementId
+                            if (idsData.requirements.length > 0) {
+                                const maxId = Math.max(...idsData.requirements.map(req => {
+                                    const match = req.id.match(/req-(\d+)-(\d+)/);
+                                    return match ? parseInt(match[2]) : 0;
+                                }));
+                                nextRequirementId = maxId + 1;
+                            }
+
+                            // Do NOT auto-populate when loading from an existing file
+                            idsTitleInput.value = idsData.title || '';
+                            idsSubtitleInput.value = idsData.subtitle || '';
+                            idsVersionInput.value = idsData.version || '1.0';
+                            idsAuthorInput.value = idsData.author || '';
+                            idsDateInput.value = idsData.date || '';
+
+                            // Restore collapse states
+                            if (idsData.collapseStates) {
+                                collapseStates = idsData.collapseStates;
+                            } else {
+                                // Re-initialize if not present in old file
+                                idsData.requirements.forEach(req => {
+                                    const entity = req.applicability?.entity?.trim() || 'Uncategorized Entity';
+                                    const propertySet = req.property?.propertySet?.trim() || 'Uncategorized PropertySet';
+                                    collapseStates[`entity_${entity}`] = true;
+                                    collapseStates[`ps_${entity}_${propertySet}`] = true;
+                                });
+                            }
+                            if (idsData.currentView === 'table') {
+                                hideRequirementEditor();
+                            } else {
+                                showRequirementEditor();
+                            }
+                            renderRequirementsList();
+                            renderTable();
+                            showMessageBox('IDS Document loaded from HTML!');
+                        } catch (err) {
+                            console.error("Error parsing IDS data from HTML file:", err);
+                            showMessageBox('Error loading IDS data from HTML file.');
+                        }
+                    } else {
+                        showMessageBox('No IDS data found in the selected HTML file.');
+                    }
+                } else if (file.name.toLowerCase().endsWith('.ids')) {
+                    // Save current state before loading new data
+                    saveHistory();
+                    // Parse IDS XML
+                    const parser = new DOMParser();
+                    const xmlDoc = parser.parseFromString(content, 'application/xml');
+
+                    if (xmlDoc.querySelector('parsererror')) {
+                        console.error('Error parsing XML:', xmlDoc.querySelector('parsererror').textContent);
+                        showMessageBox('Error parsing XML file. Please ensure it is valid IDS XML.');
+                        return;
+                    }
+
+                    // Clear existing requirements before loading new ones from XML
+                    idsData.requirements = [];
+
+                    // Parse top-level IDS info
+                    const idsNode = xmlDoc.querySelector('ids\\:ids, ids'); // Handle both with and without prefix
+                    if (idsNode) {
+                        idsData.title = getXmlTextContent(idsNode, 'ids\\:title, title');
+                        idsData.version = getXmlTextContent(idsNode, 'ids\\:version, version');
+                        idsData.author = getXmlTextContent(idsNode, 'ids\\:author, author');
+                        idsData.date = getXmlTextContent(idsNode, 'ids\\:date, date');
+                    }
+                    idsTitleInput.value = idsData.title;
+                    idsVersionInput.value = idsData.version;
+                    idsAuthorInput.value = idsData.author;
+                    idsDateInput.value = idsData.date;
+
+
+                    const specifications = xmlDoc.querySelectorAll('ids\\:specification, specification');
+
+                    specifications.forEach(spec => {
+                        const newReq = {
+                            id: generateUniqueId(),
+                            spec: {
+                                name: '', description: '', documentation: '', auditId: '', version: '', ifcVersion: '', identifier: ''
+                            },
+                            applicability: {
+                                entity: '', predefinedType: '', minOccurs: 1, maxOccurs: 'unbounded', classifications: []
+                            },
+                            property: {
+                                propertySet: '', name: '', minOccurs: 1, maxOccurs: 'unbounded',
+                                dataType: '', measure: '', unit: '', uri: '', cardinality: '', valueConstraint: { type: 'none' },
+                                requiredValue: false, classifications: [],
+                            }
+                        };
+
+                        // Parse specification attributes directly from the <specification> tag
+                        newReq.spec.name = spec.getAttribute('name') || '';
+                        newReq.spec.ifcVersion = spec.getAttribute('ifcVersion') || '';
+                        newReq.spec.description = spec.getAttribute('description') || '';
+                        newReq.spec.documentation = spec.getAttribute('documentation') || '';
+                        newReq.spec.auditId = spec.getAttribute('auditId') || '';
+                        newReq.spec.version = spec.getAttribute('version') || '';
+                        newReq.spec.identifier = spec.getAttribute('identifier') || '';
+
+                        // Parse applicability
+                        const applicabilityNode = spec.querySelector('ids\\:applicability, applicability');
+                        if (applicabilityNode) {
+                            const entityNameNode = applicabilityNode.querySelector('ids\\:entity ids\\:name ids\\:simpleValue, entity name simpleValue');
+                            if (entityNameNode) {
+                                newReq.applicability.entity = entityNameNode.textContent.trim() || '';
+                            }
+                            const entityNode = applicabilityNode.querySelector('ids\\:entity, entity'); // Get the actual entity element for attributes
+                            if (entityNode) {
+                                newReq.applicability.predefinedType = entityNode.getAttribute('predefinedType') || '';
+                            }
+
+                            newReq.applicability.minOccurs = parseInt(applicabilityNode.getAttribute('minOccurs')) || 1;
+                            newReq.applicability.maxOccurs = applicabilityNode.getAttribute('maxOccurs') || 'unbounded';
+
+                            // MODIFIED: Parse classifications from nested elements
+                            applicabilityNode.querySelectorAll('ids\\:classification, classification').forEach(cls => {
+                                const classificationValueNode = cls.querySelector('ids\\:value ids\\:simpleValue, value simpleValue');
+                                const classificationSystemNode = cls.querySelector('ids\\:system ids\\:simpleValue, system simpleValue');
+                                newReq.applicability.classifications.push({
+                                    value: classificationValueNode ? classificationValueNode.textContent.trim() : '',
+                                    system: classificationSystemNode ? classificationSystemNode.textContent.trim() : ''
+                                });
+                            });
+                        }
+
+                        // Parse property
+                        const propertyNode = spec.querySelector('ids\\:property, property');
+                        const requirementNode = spec.querySelector('ids\\:requirements, requirements'); // IDS 1.0 wraps property in requirements
+
+                        let actualPropertyNode = propertyNode;
+                        if (!actualPropertyNode && requirementNode) {
+                             actualPropertyNode = requirementNode.querySelector('ids\\:property, property');
+                        }
+
+                        if (actualPropertyNode) {
+                            const propertySetNameNode = actualPropertyNode.querySelector('ids\\:propertySet ids\\:simpleValue, propertySet simpleValue');
+                            if (propertySetNameNode) {
+                                newReq.property.propertySet = propertySetNameNode.textContent.trim() || '';
+                            }
+                            const baseNameNode = actualPropertyNode.querySelector('ids\\:baseName ids\\:simpleValue, baseName simpleValue');
+                            if (baseNameNode) {
+                                newReq.property.name = baseNameNode.textContent.trim() || '';
+                            }
+
+                            newReq.property.minOccurs = parseInt(actualPropertyNode.getAttribute('minOccurs')) || 1;
+                            newReq.property.maxOccurs = actualPropertyNode.getAttribute('maxOccurs') || 'unbounded';
+                            newReq.property.dataType = actualPropertyNode.getAttribute('dataType') || '';
+                            newReq.property.measure = actualPropertyNode.getAttribute('measure') || '';
+                            newReq.property.unit = actualPropertyNode.getAttribute('unit') || '';
+                            newReq.property.uri = actualPropertyNode.getAttribute('uri') || '';
+                            newReq.property.cardinality = actualPropertyNode.getAttribute('cardinality') || '';
+
+                            // MODIFIED: Parse property classifications from nested elements
+                            actualPropertyNode.querySelectorAll('ids\\:classification, classification').forEach(cls => {
+                                const classificationValueNode = cls.querySelector('ids\\:value ids\\:simpleValue, value simpleValue');
+                                const classificationSystemNode = cls.querySelector('ids\\:system ids\\:simpleValue, system simpleValue');
+                                newReq.property.classifications.push({
+                                    value: classificationValueNode ? classificationValueNode.textContent.trim() : '',
+                                    system: classificationSystemNode ? classificationSystemNode.textContent.trim() : ''
+                                });
+                            });
+
+                            const valueNode = actualPropertyNode.querySelector('ids\\:value, value');
+                            if (valueNode) {
+                                newReq.property.requiredValue = valueNode.getAttribute('required') === 'true';
+                                // XML namespaces need to be handled carefully with querySelector
+                                // Use localName for flexible selection
+                                const children = Array.from(valueNode.children);
+                                const xsString = children.find(child => child.localName === 'string');
+                                const xsEnumeration = children.find(child => child.localName === 'restriction' && Array.from(child.children).some(grandchild => grandchild.localName === 'enumeration'));
+                                const xsBoolean = children.find(child => child.localName === 'boolean');
+                                const xsRestriction = children.find(child => child.localName === 'restriction' && !Array.from(child.children).some(grandchild => grandchild.localName === 'enumeration'));
+
+
+                                if (xsString) {
+                                    if (xsString.hasAttribute('value')) {
+                                        newReq.property.valueConstraint = { type: 'string', value: xsString.getAttribute('value') };
+                                    }
+                                    // Removed the direct xs:string pattern attribute check as per IDS 1.0 schema,
+                                    // patterns are within xs:restriction for xs:string.
+                                } else if (xsEnumeration) {
+                                    newReq.property.valueConstraint.type = 'enumeration';
+                                    newReq.property.valueConstraint.enum = Array.from(xsEnumeration.querySelectorAll('xs\\:enumeration, enumeration')).map(constant => constant.getAttribute('value') || '');
+                                } else if (xsBoolean) {
+                                    newReq.property.valueConstraint = { type: 'boolean', value: xsBoolean.getAttribute('value') === 'true' };
+                                } else if (xsRestriction) {
+                                    // Check for pattern attribute first for regex
+                                    const patternNode = xsRestriction.querySelector('xs\\:pattern, pattern');
+                                    if (patternNode && patternNode.hasAttribute('value')) {
+                                        newReq.property.valueConstraint = { type: 'regex', pattern: patternNode.getAttribute('value') };
+                                    } else {
+                                        // Assume it's bounded if no pattern and it's a restriction
+                                        newReq.property.valueConstraint.type = 'bounded';
+                                        newReq.property.valueConstraint.minInclusive = xsRestriction.getAttribute('minInclusive') || '';
+                                        newReq.property.valueConstraint.maxInclusive = xsRestriction.getAttribute('maxInclusive') || '';
+                                        newReq.property.valueConstraint.minExclusive = xsRestriction.getAttribute('minExclusive') || '';
+                                        newReq.property.valueConstraint.maxExclusive = xsRestriction.getAttribute('maxExclusive') || '';
+                                    }
+                                }
+                            }
+                        }
+                        idsData.requirements.push(newReq);
+                    });
+
+                    // Initialize all as collapsed if no state found
+                    idsData.requirements.forEach(req => {
+                        const entity = req.applicability?.entity?.trim() || 'Uncategorized Entity';
+                        const propertySet = req.property?.propertySet?.trim() || 'Uncategorized PropertySet';
+                        collapseStates[`entity_${entity}`] = true;
+                        collapseStates[`ps_${entity}_${propertySet}`] = true;
+                    });
+
+                    renderRequirementsList();
+                    renderTable();
+                    showMessageBox('IDS Document loaded from IDS XML!');
+
+                } else {
+                    showMessageBox('The selected XML file is not a valid IDS XML format or is not supported for import.');
+                }
+            };
+            reader.readAsText(file);
+        });
+
+
+        // Upload XLSX
+        uploadXlsxBtn.addEventListener('click', () => uploadXlsxInput.click());
+        uploadXlsxInput.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            saveHistory(); // Save current state before loading new data
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                const sheetName = workbook.SheetNames[0];
+                const worksheet = XLSX.Sheets[sheetName];
+                // Changed to directly convert to an array of objects, using first row as headers
+                const json = XLSX.utils.sheet_to_json(worksheet);
+
+                // Clear existing requirements before loading new ones from XLSX
+                idsData.requirements = [];
+
+
+                if (json.length > 0) { // Check if there's any data after parsing
+                    const newRequirements = [];
+
+                    json.forEach(row => { // Iterate over each row object
+                        const newReq = {
+                            id: generateUniqueId(),
+                            spec: { name: '', description: '', documentation: '', auditId: '', version: '', ifcVersion: '', identifier: ''},
+                            applicability: { entity: '', predefinedType: '', minOccurs: 1, maxOccurs: 'unbounded', classifications: [] },
+                            property: {
+                                propertySet: '', name: '', minOccurs: 1, maxOccurs: 'unbounded',
+                                dataType: '', measure: '', unit: '', uri: '', cardinality: '', valueConstraint: { type: 'none' },
+                                requiredValue: false, classifications: [],
+                            }
+                        };
+
+                        // Helper to safely get value from row object, handling undefined/null and trimming
+                        const getCellValue = (key) => {
+                            return row[key] !== undefined && row[key] !== null ? String(row[key]).trim() : '';
+                        };
+
+                        newReq.spec.name = getCellValue('Spec Name');
+                        newReq.applicability.entity = getCellValue('Entity');
+                        newReq.applicability.predefinedType = getCellValue('Predefined Type');
+                        newReq.property.propertySet = getCellValue('Property Set');
+                        newReq.property.name = getCellValue('Property Name');
+                        newReq.property.dataType = getCellValue('Data Type');
+                        newReq.property.measure = getCellValue('Measure');
+                        newReq.property.unit = getCellValue('Unit');
+                        newReq.property.uri = getCellValue('Property URI');
+                        newReq.property.cardinality = getCellValue('Cardinality');
+                        newReq.spec.description = getCellValue('Spec Description');
+                        newReq.spec.documentation = getCellValue('Spec Documentation');
+                        newReq.spec.auditId = getCellValue('Spec Audit ID');
+                        newReq.spec.version = getCellValue('Spec Version');
+                        newReq.spec.ifcVersion = getCellValue('Spec IFC Version');
+                        newReq.spec.identifier = getCellValue('Spec Identifier');
+
+
+                        // Attempt to parse minOccurs/maxOccurs from string, default to 1/unbounded
+                        const minOccursAppVal = parseInt(getCellValue('Min Occurs (Applicability)'));
+                        newReq.applicability.minOccurs = isNaN(minOccursAppVal) ? 1 : minOccursAppVal;
+                        const maxOccursAppVal = getCellValue('Max Occurs (Applicability)');
+                        newReq.applicability.maxOccurs = maxOccursAppVal === '' ? 'unbounded' : maxOccursAppVal;
+
+                        const minOccursPropVal = parseInt(getCellValue('Min Occurs (Property)'));
+                        newReq.property.minOccurs = isNaN(minOccursPropVal) ? 1 : minOccursPropVal;
+                        const maxOccursPropVal = getCellValue('Max Occurs (Property)');
+                        newReq.property.maxOccurs = maxOccursPropVal === '' ? 'unbounded' : maxOccursPropVal;
+
+                        // Value Constraint: Now read the full JSON string and parse it
+                        const valueConstraintJson = getCellValue('Value/Pattern/Enum/Bounds');
+                        try {
+                            newReq.property.valueConstraint = valueConstraintJson ? JSON.parse(valueConstraintJson) : { type: 'none' };
+                        } catch (e) {
+                            console.warn('Could not parse value constraint JSON for requirement:', newReq.id, valueConstraintJson, e);
+                            newReq.property.valueConstraint = { type: 'none' }; // Fallback to default
+                        }
+
+                        newReq.property.requiredValue = getCellValue('Required Value') === 'true';
+
+                        // Classifications (split by semicolon, then colon for value and system)
+                        const appClassifications = (getCellValue('Applicability Classifications') || '').split(';').map(item => {
+                            const parts = item.split(':').map(s => s.trim());
+                            return { value: parts[0], system: parts[1] || '' };
+                        }).filter(c => c.value); // Filter out empty classification entries
+                        newReq.applicability.classifications = appClassifications;
+
+                        const propClassifications = (getCellValue('Property Classifications') || '').split(';').map(item => {
+                            const parts = item.split(':').map(s => s.trim());
+                            return { value: parts[0], system: parts[1] || '' };
+                        }).filter(c => c.value); // Filter out empty classification entries
+                        newReq.property.classifications = propClassifications;
+
+                        // Add to requirements
+                        newRequirements.push(newReq);
+                    });
+                    idsData.requirements = newRequirements; // Replace all existing requirements
+                    
+                    // Update IDS document metadata from first row if available
+                    // This assumes the first row might contain these general document details, though typically
+                    // IDS metadata is separate from individual requirements. If the XLSX doesn't have these, they'll remain blank.
+                    const firstRow = json[0];
+                    if (firstRow) {
+                        idsData.title = getCellValue('IDS Document Title') || idsData.title;
+                        idsData.subtitle = getCellValue('IDS Document Subtitle') || idsData.subtitle;
+                        idsData.version = getCellValue('IDS Version') || idsData.version;
+                        idsData.author = getCellValue('Author') || idsData.author;
+                        // For date, assuming ISO format "YYYY-MM-DD"
+                        idsData.date = getCellValue('Date') || idsData.date;
+
+                        // Update the input fields
+                        idsTitleInput.value = idsData.title;
+                        idsSubtitleInput.value = idsData.subtitle;
+                        idsVersionInput.value = idsData.version;
+                        idsAuthorInput.value = idsData.author;
+                        idsDateInput.value = idsData.date;
+                    }
+
+
+                    // Initialize all as collapsed if no state found
+                    idsData.requirements.forEach(req => {
+                        const entity = req.applicability?.entity?.trim() || 'Uncategorized Entity';
+                        const propertySet = req.property?.propertySet?.trim() || 'Uncategorized PropertySet';
+                        collapseStates[`entity_${entity}`] = true;
+                        collapseStates[`ps_${entity}_${propertySet}`] = true;
+                    });
+                    renderRequirementsList();
+                    renderTable();
+                    showMessageBox('Requirements loaded from XLSX!');
+                } else {
+                    // This block will execute if the XLSX is empty or only contains headers after sheet_to_json.
+                    idsData.requirements = []; // Ensure current data is cleared
+                    renderRequirementsList();
+                    renderTable();
+                    showMessageBox('No valid data found in the XLSX file. Requirements list cleared.');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        // Export XLSX
+        exportXlsxBtn.addEventListener('click', () => {
+            const data = idsData.requirements.map(req => ({
+                'ID': req.id, // Keep internal ID for export, can be changed to running number if user explicitly asks for export.
+                'Spec Name': req.spec?.name,
+                'Entity': req.applicability?.entity,
+                'Predefined Type': req.applicability?.predefinedType,
+                // Note: Classifications are joined with ';' and ':' for simple XLSX representation.
+                // This might be lossy if values or systems contain these delimiters.
+                'Applicability Classifications': (req.applicability?.classifications || []).map(c => `${String(c?.value || '')}${String(c?.system || '') ? `:${String(c?.system || '')}` : ''}`).join('; '),
+                'Min Occurs (Applicability)': req.applicability?.minOccurs,
+                'Max Occurs (Applicability)': req.applicability?.maxOccurs,
+                'Property Set': req.property?.propertySet,
+                'Property Name': req.property?.name,
+                // Note: Classifications are joined with ';' and ':' for simple XLSX representation.
+                // This might be lossy if values or systems contain these delimiters.
+                'Property Classifications': (req.property?.classifications || []).map(c => `${String(c?.value || '')}${String(c?.system || '') ? `:${String(c?.system || '')}` : ''}`).join('; '),
+                'Min Occurs (Property)': req.property?.minOccurs,
+                'Max Occurs (Property)': req.property?.maxOccurs,
+                'Data Type': req.property?.dataType,
+                'Measure': req.property?.measure,
+                'Unit': req.property?.unit,
+                'Property URI': req.property?.uri,
+                'Cardinality': req.property?.cardinality,
+                // Value/Pattern/Enum/Bounds now includes the 'type' field and all other relevant fields as JSON string.
+                'Value/Pattern/Enum/Bounds': JSON.stringify(req.property?.valueConstraint || {}),
+                'Required Value': req.property?.requiredValue,
+                'Spec Description': req.spec?.description,
+                'Spec Documentation': req.spec?.documentation,
+                'Spec Audit ID': req.spec?.auditId,
+                'Spec Version': req.spec?.version,
+                'Spec IFC Version': req.spec?.ifcVersion,
+                'Spec Identifier': req.spec?.identifier,
+            }));
+
+            const ws = XLSX.utils.json_to_sheet(data);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Requirements");
+            XLSX.writeFile(wb, `${idsData.title || 'IDS Requirements'}.xlsx`);
+            showMessageBox('Table exported as XLSX!');
+        });
+
+        // Paste Requirement JSON
+        pasteRequirementBtn.addEventListener('click', () => {
+            try {
+                const pastedJson = JSON.parse(pasteJsonInput.value);
+                
+                if (Array.isArray(pastedJson)) {
+                    // If an array is pasted, add all requirements
+                    pastedJson.forEach(req => {
+                        if (req.applicability && req.property) {
+                            addRequirement(req);
+                        } else {
+                            console.warn('Skipping invalid requirement object in array:', req);
+                        }
+                    });
+                    showMessageBox(`Added ${pastedJson.length} requirements from JSON array!`);
+                } else if (pastedJson.applicability && pastedJson.property) {
+                    // If a single requirement object is pasted
+                    addRequirement(pastedJson);
+                    showMessageBox('Requirement added from JSON!');
+                } else {
+                    showMessageBox('Pasted JSON does not seem to be a valid requirement object or array of requirements.');
+                }
+                pasteJsonInput.value = ''; // Clear textarea on successful paste
+            } catch (e) {
+                console.error('Error parsing pasted JSON:', e);
+                showMessageBox('Invalid JSON format. Please paste a valid JSON object or array.');
+            }
+        });
+
+        // --- Initialization on page load ---
+        window.onload = () => {
+            initializeFromStoredData();
+            // Set initial sidebar width in JS for consistent behavior
+            sidebar.style.width = '400px';
+
+            // Ensure saveRequirementDetails is called on change for title/subtitle as well
+            idsTitleInput.addEventListener('input', saveRequirementDetails);
+            idsSubtitleInput.addEventListener('input', saveRequirementDetails);
+            idsVersionInput.addEventListener('input', saveRequirementDetails);
+            idsAuthorInput.addEventListener('input', saveRequirementDetails);
+            idsDateInput.addEventListener('input', saveRequirementDetails);
+
+            // Event listener for Gemini generate button
+            generateGeminiBtn.addEventListener('click', callGeminiAPI);
+        };
+    </script>
+</body>
+</html>
