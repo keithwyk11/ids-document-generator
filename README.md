@@ -1,6 +1,10 @@
 # IDS Document Generator
 
+![IDS Document Generator](social-preview.png)
+
 A standalone, browser-based editor for buildingSMART IDS (Information Delivery Specification) documents. Define IDS requirements through a visual form and table instead of hand-writing XML, then export to IDS XML, XLSX, or a self-saving HTML file.
+
+![Screenshot](screenshot.png)
 
 ## The problem
 
