@@ -2,8 +2,6 @@
 
 A standalone, browser-based editor for buildingSMART IDS (Information Delivery Specification) documents. Define IDS requirements through a visual form and table instead of hand-writing XML, then export to IDS XML, XLSX, or a self-saving HTML file.
 
-![IDS Document Generator interface](screenshot.png)
-
 ## The problem
 
 Creating valid buildingSMART IDS XML by hand is repetitive and error-prone: every specification needs the right applicability (entity, predefined type, classifications) and requirements (property set, property name, data type, value constraints) expressed in exact XML structure. This tool provides a structured editor with import/export so BIM managers and model auditors can author, reuse, and share IDS documents without a BIM authoring application.
